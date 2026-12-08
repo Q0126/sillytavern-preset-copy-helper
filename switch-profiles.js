@@ -44,6 +44,113 @@ export async function applySwitches(manager, states) {
 
 // Shared built-ins occur in unrelated presets; they cannot prove ownership.
 const switchBuiltins=new Set(['main','nsfw','jailbreak','enhanceDefinitions','charDescription','charPersonality','scenario','personaDescription','worldInfoBefore','worldInfoAfter','chatHistory','dialogueExamples']);
+const switchConfigType='baishui-switch-profiles';
+const copyConfig=value=>JSON.parse(JSON.stringify(value));
+const configRecord=value=>value!==null&&typeof value==='object'&&!Array.isArray(value);
+const configId=value=>typeof value==='string'&&value.length>0&&value.length<=500&&!['__proto__','prototype','constructor'].includes(value);
+
+// Backups carry prompt definitions; regular stored profiles remain lightweight.
+export function parseSwitchProfileConfig(value) {
+    const data=typeof value==='string'?JSON.parse(value.replace(/^\uFEFF/u,'')):copyConfig(value);
+    if(!configRecord(data)||data.type!==switchConfigType||data.version!==1)throw new Error('不是支持的角色方案配置文件。');
+    if(typeof data.presetName!=='string'||!data.presetName.trim()||!Array.isArray(data.profiles)||!data.profiles.length||data.profiles.length>1000||!Array.isArray(data.prompts)||data.prompts.length>10000||!Array.isArray(data.order)||data.order.length>10000)throw new Error('配置格式不完整。');
+    const promptIds=new Set(),orderIds=new Set();
+    for(const prompt of data.prompts) {
+        if(!configRecord(prompt)||!configId(prompt.identifier)||promptIds.has(prompt.identifier)||typeof prompt.name!=='string'||(prompt.content!==undefined&&typeof prompt.content!=='string'))throw new Error('配置包含无效或重复的条目。');
+        promptIds.add(prompt.identifier);
+    }
+    for(const item of data.order) {
+        if(!configRecord(item)||!configId(item.identifier)||orderIds.has(item.identifier)||typeof item.enabled!=='boolean')throw new Error('配置包含无效或重复的条目顺序。');
+        orderIds.add(item.identifier);
+    }
+    for(const profile of data.profiles) {
+        if(!configRecord(profile)||typeof profile.name!=='string'||!profile.name.trim()||profile.name.length>500||!Array.isArray(profile.states)||!profile.states.length||profile.states.length>10000)throw new Error('配置包含无效的方案。');
+        const ids=new Set();
+        for(const state of profile.states) {
+            if(!configRecord(state)||!configId(state.identifier)||typeof state.enabled!=='boolean'||ids.has(state.identifier)||!promptIds.has(state.identifier)||!orderIds.has(state.identifier))throw new Error('配置缺少方案引用的条目正文或顺序，无法补齐。');
+            ids.add(state.identifier);
+        }
+    }
+    return data;
+}
+
+export function exportSwitchProfileConfig(manager,profiles,presetName) {
+    if(!profiles.length)throw new Error('当前没有可导出的角色方案。');
+    const ids=new Set(profiles.flatMap(profile=>profile.states.map(item=>item.identifier)));
+    const prompts=[...ids].map(id=>{
+        const prompt=manager.getPromptById?.(id);
+        if(!prompt)throw new Error(`条目「${id}」已经缺失，无法导出它的正文；请先恢复条目或更新方案。`);
+        return copyConfig(prompt);
+    });
+    return parseSwitchProfileConfig({type:switchConfigType,version:1,presetName,exportedAt:new Date().toISOString(),profiles:profiles.map(profile=>({name:profile.name,states:copyConfig(profile.states)})),prompts,order:copyConfig(orderFor(manager))});
+}
+
+export async function importSwitchProfileConfig(manager,settings,value,presetName,{assertCurrent=()=>{},saveProfiles=()=>{}}={}) {
+    const data=parseSwitchProfileConfig(value),order=orderFor(manager),service=manager.serviceSettings;
+    if(!Array.isArray(service?.prompts))throw new Error('当前酒馆没有提供可写入的预设条目，请更新酒馆后重试。');
+    const prompts=service.prompts,byId=new Map(prompts.filter(Boolean).map(prompt=>[prompt.identifier,prompt]));
+    if(byId.size!==prompts.length||new Set(order.map(item=>item.identifier)).size!==order.length)throw new Error('当前预设包含重复或无效的条目标识，请先修复预设。');
+    const required=new Set(data.profiles.flatMap(profile=>profile.states.map(item=>item.identifier)));
+    const additions=data.prompts.filter(prompt=>required.has(prompt.identifier)&&!byId.has(prompt.identifier));
+    if(additions.some(prompt=>switchBuiltins.has(prompt.identifier)||prompt.system_prompt===true||prompt.marker===true))throw new Error('当前预设缺少内置条目，请先让酒馆完成预设加载；不会用配置文件重建内置项。');
+    const attached=new Set(order.map(item=>item.identifier));
+    const restoring=data.order.filter(item=>required.has(item.identifier)&&!attached.has(item.identifier));
+    const before=new Map(),after=new Map();
+    // Place restored entries beside the closest surviving source anchors, while
+    // preserving the target's existing entries, states and relative order.
+    let previous=null,pending=[];
+    const restoringIds=new Set(restoring.map(item=>item.identifier));
+    const group=(map,id,items)=>map.set(id,[...(map.get(id)??[]),...items]);
+    for(const item of data.order) {
+        if(attached.has(item.identifier)) {
+            if(pending.length){group(before,item.identifier,pending);pending=[];}
+            previous=item.identifier;
+        } else if(restoringIds.has(item.identifier))pending.push(copyConfig(item));
+    }
+    if(pending.length)group(after,previous,pending);
+    const nextOrder=[];
+    for(const item of order)nextOrder.push(...(before.get(item.identifier)??[]),item,...(after.get(item.identifier)??[]));
+    nextOrder.push(...(after.get(null)??[]));
+    const existingProfiles=Array.isArray(settings.switchProfiles)?settings.switchProfiles:[];
+    const names=new Set(existingProfiles.filter(profile=>profile.presetName===presetName).map(profile=>profile.name));
+    const imported=data.profiles.map(profile=>{
+        const base=profile.name.trim();let name=base,index=1;
+        while(names.has(name))name=`${base}（导入${index++}）`;
+        names.add(name);
+        return {id:globalThis.crypto?.randomUUID?.()??`${Date.now()}-${Math.random()}`,name,presetName,sourcePresetName:data.presetName,bindingVersion:2,confirmedPresetName:presetName,configVersion:1,states:copyConfig(profile.states)};
+    });
+    const oldPrompts=prompts.slice(),oldOrder=order.slice(),oldProfiles=settings.switchProfiles;
+    assertCurrent();
+    try {
+        for(const prompt of additions)prompts.push({system_prompt:false,marker:false,...copyConfig(prompt)});
+        order.splice(0,order.length,...nextOrder);
+        if(additions.length||restoring.length)await manager.saveServiceSettings();
+        settings.switchProfiles=[...existingProfiles,...imported];
+        await saveProfiles();
+    } catch(error) {
+        prompts.splice(0,prompts.length,...oldPrompts);order.splice(0,order.length,...oldOrder);
+        // A switch during an awaited save must not roll back another preset.
+        if(settings.switchProfiles?.some(profile=>imported.includes(profile)))settings.switchProfiles=oldProfiles;
+        manager.render(false);throw error;
+    }
+    const counts=manager.tokenHandler?.getCounts?.();
+    if(counts)for(const item of [...additions,...restoring])counts[item.identifier]=null;
+    manager.render(false);
+    return {profiles:imported.length,added:additions.length,attached:restoring.length,retained:required.size-additions.length};
+}
+
+function downloadSwitchConfig(data,name) {
+    const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
+    const link=el('a',{href:url,download:`${name.replace(/[<>:"/\\|?*\u0000-\u001f]/gu,'_')}-角色方案.json`});
+    document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+function readSwitchConfigFile(file) {
+    if(file.size>20*1024*1024)throw new Error('配置文件超过 20 MB，请分别导出方案后再导入。');
+    return new Promise((resolve,reject)=>{
+        const reader=new FileReader();reader.onload=()=>{try{resolve(parseSwitchProfileConfig(String(reader.result)));}catch(error){reject(error);}};
+        reader.onerror=()=>reject(new Error('读取配置文件失败。'));reader.readAsText(file);
+    });
+}
 function switchIds(states) {return new Set((states??[]).map(item=>String(item.identifier)).filter(id=>!switchBuiltins.has(id)));}
 function switchCatalog(catalog) {return (catalog??[]).filter(item=>typeof item.name==='string'&&Array.isArray(item.prompts)).map(item=>({name:item.name,ids:switchIds(item.prompts)}));}
 function switchFit(profile,scope) {
@@ -88,7 +195,15 @@ export function createSwitchProfiles({context,settings,getManager,getPresetName,
     const confirmed=profile=>profile.confirmedPresetName===profile.presetName;
     const visible=profile=>confirmed(profile)||compatible(profile);
     const profiles=()=>settings.switchProfiles.filter(profile=>profile.presetName===getPresetName()&&visible(profile));
-    function checkBindings(){catalog=getPresetCatalog()??[];catalogScopes=new Map(switchCatalog(catalog).map(item=>[item.name,item]));if(repairSwitchProfileBindings(settings.switchProfiles,catalog)){save();renderDialog?.();}}
+    function checkBindings(){
+        catalog=getPresetCatalog()??[];catalogScopes=new Map(switchCatalog(catalog).map(item=>[item.name,item]));
+        // Explicitly imported entries belong to this target even before the user
+        // writes their working edits back to the preset file. Only IDs are kept.
+        for(const profile of settings.switchProfiles)if(profile.configVersion===1&&confirmed(profile)){
+            const scope=catalogScopes.get(profile.presetName);if(scope)for(const id of switchIds(profile.states))scope.ids.add(id);
+        }
+        if(repairSwitchProfileBindings(settings.switchProfiles,catalog)){save();renderDialog?.();}
+    }
     function captureCurrent(name){
         const states=captureSwitches(getManager());
         if(!compatible({presetName:name,states}))throw new Error('当前条目与已保存的预设不一致，请等待加载完成；若仍有提示，请先保存或重新选择预设。');
@@ -166,6 +281,44 @@ export function createSwitchProfiles({context,settings,getManager,getPresetName,
         const setCreating=open=>{actions.hidden=!open;create.setAttribute('aria-expanded',String(open));(open?name:create).focus();};
         const create=button('新建方案',()=>setCreating(actions.hidden));create.setAttribute('aria-expanded','false');create.setAttribute('aria-controls',actions.id);
         const toolbar=el('div',{className:'bs-switch-toolbar'});toolbar.append(search,create);
+        const transfers=el('div',{className:'bs-switch-transfers'});
+        const importFile=el('input',{type:'file',accept:'.json,application/json',hidden:true});
+        importFile.setAttribute('aria-label','选择角色方案配置文件');
+        const exportConfig=async selected=>{
+            if(busy)return;
+            busy=true;refresh();
+            try {
+                assertCurrent();await ensurePreset(presetName);checkBindings();captureCurrent(presetName);
+                const data=exportSwitchProfileConfig(getManager(),selected??profiles(),presetName);
+                downloadSwitchConfig(data,selected?.[0]?.name??presetName);
+                message=`已导出 ${data.profiles.length} 个方案，包含 ${data.prompts.length} 个条目的正文与开关。`;
+            }catch(error){message=`导出失败：${error.message}`;}
+            finally {busy=false;refresh();}
+        };
+        transfers.append(button('导入配置',()=>{if(!busy)importFile.click();}),button('导出配置',()=>exportConfig()),importFile);
+        importFile.addEventListener('change',async()=>{
+            const file=importFile.files?.[0];importFile.value='';if(!file||busy)return;
+            busy=true;message='正在读取配置…';refresh();
+            try {
+                const data=await readSwitchConfigFile(file);
+                assertCurrent();await ensurePreset(presetName);checkBindings();captureCurrent(presetName);
+                const manager=getManager(),service=manager.serviceSettings,character=manager.activeCharacter;
+                const promptArray=service?.prompts,promptOrder=orderFor(manager);
+                const assertTarget=()=>{
+                    assertCurrent();
+                    if(destroyed||manager!==getManager()||manager.serviceSettings!==service||manager.activeCharacter!==character||service?.prompts!==promptArray||orderFor(manager)!==promptOrder)throw new Error('当前条目已切换，请重新打开角色方案。');
+                };
+                const ids=new Set(data.profiles.flatMap(profile=>profile.states.map(item=>item.identifier)));
+                const missing=data.prompts.filter(prompt=>ids.has(prompt.identifier)&&!manager.getPromptById?.(prompt.identifier)).length;
+                const source=data.presetName===presetName?'':`\n来源预设：${data.presetName}`;
+                if(!await confirm(`向当前预设「${presetName}」导入 ${data.profiles.length} 个角色方案，并补齐 ${missing} 个缺失条目？${source}\n已有条目的正文和开关保留，同名方案另存。配置文件含提示词正文。`)){message='已取消导入。';return;}
+                assertTarget();await ensurePreset(presetName);assertTarget();
+                const result=await importSwitchProfileConfig(manager,settings,data,presetName,{assertCurrent:assertTarget,saveProfiles:save});
+                checkBindings();search.value='';render();
+                message=`已导入 ${result.profiles} 个方案，补齐 ${result.added} 个条目、恢复 ${result.attached} 个列表位置。点击方案名称使用开关。`;
+            }catch(error){message=`导入失败：${error.message}`;}
+            finally {busy=false;if(!destroyed){refresh();onRefresh();}}
+        });
         const list=el('div',{className:'bs-theme-scroll'});
         const status=el('div',{className:'bs-theme-status',role:'status'});
         const assertCurrent=()=>{if(presetName!==getPresetName())throw new Error('当前预设已切换，请重新打开角色方案。');};
@@ -192,6 +345,7 @@ export function createSwitchProfiles({context,settings,getManager,getPresetName,
                 const main=el('div',{className:'bs-switch-main'});main.append(choose);row.append(main);
                 const menu=el('details',{className:'bs-switch-menu'}),summary=el('summary',{title:'管理方案'},'⋯');summary.setAttribute('aria-label',`管理方案 ${profile.name}`);menu.append(summary);main.append(menu);
                 const buttons=el('div',{className:'bs-switch-menu-panel'});
+                buttons.append(button('导出此方案',()=>exportConfig([profile])));
                 buttons.append(button('更新为当前开关',async()=>{
                     if(busy)return;
                     try {
@@ -248,9 +402,9 @@ export function createSwitchProfiles({context,settings,getManager,getPresetName,
         };
         const submit=el('button',{type:'submit',className:'menu_button'},'保存方案');
         actions.append(nameLabel,submit,button('取消',()=>{name.value='';setCreating(false);}));actions.addEventListener('submit',saveProfile);
-        const note=el('div',{className:'bs-theme-note'},'方案仅保存当前预设的条目开关。');
+        const note=el('div',{className:'bs-theme-note'},'配置文件包含提示词正文；导入会补齐缺失条目，已有条目保持原内容。修改条目后，如需写回预设文件，请点酒馆原来的保存按钮。');
         renderDialog=render;search.addEventListener('input',render);
-        modal.append(header,label,toolbar,actions,status,list,note);
+        modal.append(header,label,toolbar,transfers,actions,status,list,note);
         modal.addEventListener('cancel',event=>{if(busy)event.preventDefault();});
         modal.addEventListener('close',()=>{modal.remove();if(dialog===modal){dialog=null;renderDialog=null;}});
         document.body.append(modal);render();modal.showModal();refresh();
