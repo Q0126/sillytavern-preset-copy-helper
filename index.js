@@ -1,16 +1,18 @@
-import { createThemeGallery } from './theme-gallery.js?v=1.9.0';
-import { createPresetTools } from './preset-tools.js?v=1.9.0';
-import { createWorldbookTools } from './worldbook-tools.js?v=1.9.0';
+import { createChatNavigation } from './chat-navigation.js?v=1.10.0';
+import { createThemeGallery } from './theme-gallery.js?v=1.10.0';
+import { createPresetTools } from './preset-tools.js?v=1.10.0';
+import { createWorldbookTools } from './worldbook-tools.js?v=1.10.0';
 // SillyTavern UI extension. Data changes require explicit management actions.
 const KEY = 'baishui_preset_copy';
-const VERSION = '1.9.0';
-const defaults = { search: true, protect: true, themeGallery: true, worldBooks: true };
+const VERSION = '1.10.0';
+const defaults = { search: true, protect: true, themeGallery: true, worldBooks: true, chatNavigation: true };
 const LIST = '[id$="prompt_manager_list"]';
 const BODY = '#chat .mes .mes_text';
 const EXCLUDE = 'script,style,button,input,textarea,select,iframe,svg,[hidden],[contenteditable="true"],.code-copy,.copy-code-button,.bs-pc-message';
 let ctx, settings, observer, scheduled = false, running = false;
 let presetTools = null;
 let worldbookTools = null;
+let chatNavigation = null;
 let themeGallery = null, savedRange = null, touchScroll = null, restoreTimer;
 const listeners = [], subscriptions = [];
 
@@ -38,6 +40,7 @@ function refresh() {
     presetTools?.refresh();
     worldbookTools?.refresh();
     themeGallery?.refresh();
+    chatNavigation?.refresh();
 }
 
 function cleanClone(fragment) {
@@ -109,7 +112,7 @@ function mountSettings() {
     header.addEventListener('keydown', event => {
         if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); header.click(); }
     });
-    for(const [key,label] of [['search','预设管理与滑条防误触'],['worldBooks','世界书管理'],['protect','正文复制保护与滚动选区保留'],['themeGallery','美化预览、标签与搜索']]) {
+    for(const [key,label] of [['search','预设管理与滑条防误触'],['worldBooks','世界书管理'],['chatNavigation','QR 聊天导航'],['protect','正文复制保护与滚动选区保留'],['themeGallery','美化预览、标签与搜索']]) {
         const line=element('label', { className:'checkbox_label' }); const input=element('input',{type:'checkbox',checked:settings[key]});
         input.onchange=()=>{settings[key]=input.checked;save();}; line.append(input,element('span', {}, label)); content.append(line);
     }
@@ -129,6 +132,7 @@ function init() {
     presetTools = createPresetTools({ context:ctx, settings, onRefresh:queueRefresh });
     worldbookTools = createWorldbookTools({ context:ctx, settings, onRefresh:queueRefresh });
     themeGallery = createThemeGallery({ context:ctx, settings, onSave:() => ctx.saveSettingsDebounced?.() });
+    chatNavigation = createChatNavigation({ context:ctx, settings });
     applySettings(); mountSettings(); refresh();
     observer=new MutationObserver(records=>{
         // Child-list only: filter class/style changes must not trigger a refresh loop.
@@ -160,7 +164,7 @@ export function onDisable() {
     observer?.disconnect();observer=null;
     for(const remove of listeners.splice(0)) remove();
     for(const [type,fn] of subscriptions.splice(0)) ctx?.eventSource?.removeListener?.(type,fn);
-    clearTimeout(restoreTimer);presetTools?.destroy();presetTools=null;worldbookTools?.destroy();worldbookTools=null;themeGallery?.destroy();themeGallery=null;document.body.classList.remove('bs-pc-protect');
+    clearTimeout(restoreTimer);chatNavigation?.destroy();chatNavigation=null;presetTools?.destroy();presetTools=null;worldbookTools?.destroy();worldbookTools=null;themeGallery?.destroy();themeGallery=null;document.body.classList.remove('bs-pc-protect');
     document.querySelectorAll('.bs-pc-search,.bs-pc-message,#bs-pc-settings').forEach(el=>el.remove());
 }
 export function onEnable() { init(); }

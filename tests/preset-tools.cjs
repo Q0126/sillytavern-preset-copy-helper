@@ -26,7 +26,7 @@ async function main() {
     w.openaiModule={oai_settings:model,promptManager:pm};w.presetModule={getPresetManager:()=>manager};
     const calls=[];let failDelete=false,failSave=false;
     w.fetch=async(url,opts)=>{const data=JSON.parse(opts.body);calls.push({url,...data});const fail=url.endsWith('/delete')?failDelete:failSave;return {ok:!fail,status:fail?500:200,json:async()=>({name:data.name})}};
-    w.eval(fs.readFileSync(path.join(__dirname,'../preset-defaults.js'),'utf8').replaceAll('export function ','function ')+'\n'+fs.readFileSync(path.join(__dirname,'../preset-slider-guard.js'),'utf8').replaceAll('export function ','function ')+'\n'+switches+'\n'+nativeSearch+'\n'+source.replace(/^import .* from ['\"]\.\/[^'\"]+['\"];\n?/gm,'').replaceAll('export function ','function ').replace("import('../../../openai.js')",'Promise.resolve(window.openaiModule)').replace("import('../../../preset-manager.js')",'Promise.resolve(window.presetModule)')+'\nwindow.exports={createPresetTools,currentPrompts,renamePlan};');
+    w.eval(fs.readFileSync(path.join(__dirname,'../preset-defaults.js'),'utf8').replaceAll('export function ','function ')+'\n'+fs.readFileSync(path.join(__dirname,'../preset-slider-guard.js'),'utf8').replaceAll('export function ','function ')+'\n'+switches+'\n'+nativeSearch+'\n'+source.replace(/^import .* from ['\"]\.\/[^'\"]+['\"];\n?/gm,'').replaceAll('export function ','function ').replace("import('../../../openai.js')",'Promise.resolve(window.openaiModule)').replace("import('../../../preset-manager.js')",'Promise.resolve(window.presetModule)')+'\nwindow.exports={createPresetTools,currentPrompts,renamePlan,groupPresets};');
     const settings={search:true,switchProfiles:[{id:'saved-scheme',presetName:'A',name:'Existing role',states:[{identifier:'a',enabled:false},{identifier:'b',enabled:true}]}]};let tool;
     tool=w.exports.createPresetTools({context:{getRequestHeaders:()=>({'Content-Type':'application/json'}),saveSettingsDebounced(){}},settings,onRefresh:()=>tool?.refresh()});
     await tick();tool.refresh();
@@ -46,6 +46,20 @@ async function main() {
     const pickerSearch=d.querySelector('[aria-label="搜索预设"]');input(pickerSearch,'B');assert.equal(d.querySelectorAll('.bs-preset-option').length,1);
     d.querySelector('.bs-preset-option').click();await tick();assert.equal(model.preset_settings_openai,'B');assert.equal(d.querySelector('.bs-preset-picker'),null);assert.equal(d.querySelector('#temp_counter_openai').value,'1.20');assert.equal(d.querySelector('.bs-preset-default').textContent,'默认 1.20');
     await openPicker();[...d.querySelectorAll('.bs-preset-option')].find(n=>n.querySelector('.bs-preset-option-name').textContent==='A').click();await tick();assert.equal(model.preset_settings_openai,'A');assert.equal(calls.length,0);assert.equal(d.querySelector('#temp_counter_openai').value,'0.70');assert.equal(d.querySelector('.bs-preset-default').textContent,'默认 0.70');assert.equal(d.querySelector('#temp_openai').hasAttribute('inert'),true);
+    // Prefix groups are display-only, stable under filtering and collapsible.
+    const names=['【Puppy】Alpha','[Puppy]Beta','爱神-Gemini v1','爱神-Gemini v2','我爱你,宝宝','我爱你宝宝','v1.0','Default','孤独'];
+    const grouped=w.exports.groupPresets(names.map(name=>({name})));
+    assert.deepEqual(JSON.parse(JSON.stringify(grouped.map(g=>[g.name,g.items.map(i=>i.name)]))),[
+        ['Puppy',names.slice(0,2)],['爱神',names.slice(2,4)],['我爱你',names.slice(4,6)],['未分组',names.slice(6)]
+    ]);
+    const additions=names.map((name,i)=>{const option=d.createElement('option');option.value=String(i+10);option.text=name;select.append(option);return option;});
+    const savedModel=JSON.stringify(model),writeCount=calls.length;
+    await openPicker();assert.equal(d.querySelectorAll('.bs-preset-group').length,4);
+    const puppy=[...d.querySelectorAll('.bs-preset-group')].find(g=>g.dataset.group==='puppy');puppy.open=false;puppy.dispatchEvent(new w.Event('toggle'));
+    const groupedFilter=d.querySelector('[aria-label="搜索预设"]');input(groupedFilter,'Beta');assert.equal(d.querySelectorAll('.bs-preset-group').length,1);assert.equal(d.querySelector('.bs-preset-group').open,true);assert.match(d.querySelector('.bs-preset-option').textContent,/Beta/);
+    input(groupedFilter,'');assert.equal(d.querySelector('[data-group="puppy"]').open,false);assert.equal(d.querySelector('.bs-preset-group:last-child summary span').textContent,'未分组');assert.equal(d.querySelector('[aria-pressed="true"] .bs-preset-option-name').textContent,'A');
+    await run('批量管理');assert.equal(d.querySelector('.bs-preset-group'),null);await run('关闭');additions.forEach(option=>option.remove());
+    assert.equal(JSON.stringify(model),savedModel);assert.equal(calls.length,writeCount);
     const search=d.querySelector('[aria-label="搜索当前预设条目"]');assert.equal(search.type,'text');assert.equal(d.querySelectorAll('.bs-pc-search-clear').length,1);
     // Search is limited to the current preset's ordered entries, including
     // folded ones; saved presets, unrelated DOM and unlisted prompts stay out.

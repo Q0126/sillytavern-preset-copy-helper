@@ -1,7 +1,7 @@
-import { createNativePromptSearch } from './prompt-search.js?v=1.9.0';
-import { createSwitchProfiles } from './switch-profiles.js?v=1.9.0';
-import { createPresetSliderGuard } from './preset-slider-guard.js?v=1.9.0';
-import { createPresetDefaults } from './preset-defaults.js?v=1.9.0';
+import { createNativePromptSearch } from './prompt-search.js?v=1.10.0';
+import { createSwitchProfiles } from './switch-profiles.js?v=1.10.0';
+import { createPresetSliderGuard } from './preset-slider-guard.js?v=1.10.0';
+import { createPresetDefaults } from './preset-defaults.js?v=1.10.0';
 const LIST = '[id$="prompt_manager_list"]';
 const norm = value => String(value ?? '').normalize('NFKC').toLocaleLowerCase();
 const termsFor = query => norm(query).trim().split(/\s+/u).filter(Boolean);
@@ -53,6 +53,57 @@ export function renamePlan(items, selected, drafts, allowDuplicates = false) {
         throw new Error(`“${item.newName}”仍是另一项的原名称，请分两次改名。`);
     }
     return plan;
+}
+
+// Group names for display only; never rename or reorder the saved presets.
+export function groupPresets(items) {
+    const groups = new Map(), assigned = new Map();
+    const useful = value => /\p{L}/u.test(value) && !/^v?\d+(?:[.\s_-]\d*)*$/iu.test(value);
+    const clean = value => value.trim().replace(/[\s_.:：/\-—–]+$/u, '');
+    const add = (item, prefix) => {
+        const key = norm(prefix);
+        if (!groups.has(key)) groups.set(key, { key, name:prefix, items:[] });
+        assigned.set(item, key);
+    };
+    const rest = [];
+    for (const item of items) {
+        const name = item.name.trim();
+        const tag = name.match(/^(?:【([^】]+)】|\[([^\]]+)\]|（([^）]+)）|\(([^)]+)\))/u);
+        const split = name.match(/^(.+?)[\s_:：/\-—–]+(?=\S)/u);
+        const prefix = tag ? tag.slice(1).find(Boolean)?.trim() : clean(split?.[1] ?? '');
+        if (prefix && prefix.length <= 80 && useful(prefix)) add(item, prefix);
+        else rest.push(item);
+    }
+    // Compressed prefix tree: repeated unmarked prefixes need at least two
+    // letters, and version numbers must not become part of the group label.
+    const root = { children:new Map(), items:[], prefix:'' };
+    for (const item of rest) {
+        let node = root;
+        for (const char of norm(item.name.trim())) {
+            if (!node.children.has(char)) node.children.set(char, { children:new Map(), items:[], prefix:node.prefix+char });
+            node = node.children.get(char); node.items.push(item);
+        }
+    }
+    const visit = node => {
+        if (node.items.length < 2) return;
+        let prefix = clean(node.prefix.replace(/v?\d[\d.]*$/iu, ''));
+        if ((node.children.size !== 1 || [...node.children.values()][0].items.length !== node.items.length) && (prefix.match(/\p{L}/gu)?.length ?? 0) >= 2 && useful(prefix)) {
+            // Retain the spelling/case of the first preset.
+            prefix = clean(node.items[0].name.trim().slice(0, prefix.length));
+            for (const item of node.items) add(item, prefix);
+        } else for (const child of node.children.values()) visit(child);
+    };
+    for (const child of root.children.values()) visit(child);
+    const result = [], ordered = new Map();
+    const ungrouped = { key:'__ungrouped__', name:'未分组', items:[] };
+    for (const item of items) {
+        const key = assigned.get(item);
+        if (key === undefined) { ungrouped.items.push(item); continue; }
+        if (!ordered.has(key)) { ordered.set(key, groups.get(key)); result.push(groups.get(key)); }
+        ordered.get(key).items.push(item);
+    }
+    if (ungrouped.items.length) result.push(ungrouped);
+    return result;
 }
 
 export function createPresetTools({ context, settings, onRefresh }) {
@@ -312,10 +363,29 @@ export function createPresetTools({ context, settings, onRefresh }) {
         const list = el('div', { className:'bs-theme-scroll' });
         const footer = el('div', { className:'bs-preset-actions' });
         let mode='saved', items=[], selected=new Set(), drafts=new Map();
+        const groupOpen=new Map();
         const visible = () => items.filter(item => matches(`${item.name}\n${item.content ?? ''}`, termsFor(filter.value)));
         const render = () => {
             list.replaceChildren();
-            for (const item of visible()) {
+            const shown=visible();
+            const containers=new Map();
+            if(!editing) {
+                const shownIds=new Set(shown.map(item=>item.id));
+                for(const group of groupPresets(items)) {
+                    const members=group.items.filter(item=>shownIds.has(item.id));
+                    if(!members.length)continue;
+                    const section=el('details',{className:'bs-preset-group'});
+                    section.dataset.group=group.key;
+                    section.open=!!filter.value.trim() || (groupOpen.get(group.key) ?? true);
+                    const summary=el('summary');
+                    summary.append(el('span',{},group.name),el('small',{},String(members.length)));
+                    section.append(summary);
+                    section.addEventListener('toggle',()=>{if(!filter.value.trim() && section.isConnected)groupOpen.set(group.key,section.open);});
+                    list.append(section);
+                    for(const item of members)containers.set(item.id,section);
+                }
+            }
+            for (const item of shown) {
                 if(!editing) {
                     const option=button('',async()=>{
                         if(busy)return;
@@ -335,7 +405,7 @@ export function createPresetTools({ context, settings, onRefresh }) {
                     const active=currentPresetName()===item.name;
                     option.setAttribute('aria-pressed',String(active));
                     option.append(el('span',{className:'bs-preset-option-name'},item.name),el('small',{className:'bs-preset-option-state'},active?'当前使用':'选择'));
-                    list.append(option);continue;
+                    containers.get(item.id).append(option);continue;
                 }
                 const row = el('div', { className:'bs-preset-row' });
                 const check = el('input', { type:'checkbox', checked:selected.has(item.id), disabled:busy });
