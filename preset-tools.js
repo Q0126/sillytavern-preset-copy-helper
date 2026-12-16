@@ -1,7 +1,7 @@
-import { createNativePromptSearch } from './prompt-search.js?v=1.10.1';
-import { createSwitchProfiles } from './switch-profiles.js?v=1.10.1';
-import { createPresetSliderGuard } from './preset-slider-guard.js?v=1.10.1';
-import { createPresetDefaults } from './preset-defaults.js?v=1.10.1';
+import { createNativePromptSearch } from './prompt-search.js?v=1.11.0';
+import { createSwitchProfiles } from './switch-profiles.js?v=1.11.0';
+import { createPresetSliderGuard } from './preset-slider-guard.js?v=1.11.0';
+import { createPresetDefaults } from './preset-defaults.js?v=1.11.0';
 const LIST = '[id$="prompt_manager_list"]';
 const norm = value => String(value ?? '').normalize('NFKC').toLocaleLowerCase();
 const termsFor = query => norm(query).trim().split(/\s+/u).filter(Boolean);
@@ -106,12 +106,80 @@ export function groupPresets(items) {
     return result;
 }
 
+// Keep manual placement separate from preset files; names remain untouched.
+export function createPresetGrouping({ settings, onSave }) {
+    const read = () => {
+        const source = settings.presetGrouping ?? {};
+        return {
+            groups:Array.isArray(source.groups) ? source.groups.filter(g => typeof g?.key === 'string' && g.key.startsWith('custom:') && typeof g.name === 'string') : [],
+            assignments:Array.isArray(source.assignments) ? source.assignments.filter(a => typeof a?.presetName === 'string' && typeof a.groupKey === 'string') : [],
+            removedAuto:Array.isArray(source.removedAuto) ? source.removedAuto.filter(key => typeof key === 'string') : [],
+        };
+    };
+    const write = state => { settings.presetGrouping = state; onSave(); };
+    function list(items) {
+        const state = read(), natural = groupPresets(items), result = new Map();
+        const removed = new Set(state.removedAuto), assignments = new Map(state.assignments.map(a => [a.presetName,a]));
+        for (const group of state.groups) result.set(group.key, { ...group, custom:true, items:[] });
+        for (const group of natural) if (group.key !== '__ungrouped__' && !removed.has(group.key)) result.set(group.key, { ...group, items:[] });
+        const ungrouped = { key:'__ungrouped__', name:'未分组', items:[] };
+        const inferred = new Map(natural.flatMap(group => group.items.map(item => [item.name,group.key])));
+        for (const item of items) {
+            const assigned = assignments.get(item.name);
+            const key = assigned?.groupKey ?? inferred.get(item.name);
+            // Preserve a manually chosen automatic group even if its original
+            // prefix-matched presets were subsequently renamed or removed.
+            if (assigned && !result.has(key) && !key.startsWith('custom:') && key !== ungrouped.key && !removed.has(key) && assigned.groupName) {
+                result.set(key, { key, name:assigned.groupName, items:[] });
+            }
+            (result.get(key) ?? ungrouped).items.push(item);
+        }
+        return [...result.values(), ...(ungrouped.items.length ? [ungrouped] : [])];
+    }
+    function create(name, items) {
+        name = String(name ?? '').trim();
+        if (!name || name.length > 80) throw new Error('请输入 1–80 个字的分组名称。');
+        if (norm(name) === norm('未分组') || list(items).some(group => norm(group.name) === norm(name))) throw new Error('已有同名分组，请换一个名称。');
+        const state = read(), group = { key:`custom:${globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`}`, name };
+        write({ ...state, groups:[...state.groups,group] });
+        return group.key;
+    }
+    function move(presetNames, groupKey, items) {
+        const group = groupKey === '__ungrouped__' ? { key:groupKey, name:'未分组' } : list(items).find(g => g.key === groupKey);
+        if (!group) throw new Error('目标分组已移除，请重新选择。');
+        const available = new Set(items.map(item => item.name)), names = new Set(presetNames);
+        if (!names.size) throw new Error('请先勾选要移动的预设。');
+        if ([...names].some(name => !available.has(name))) throw new Error('预设列表已变化，请重新选择。');
+        const state = read();
+        write({ ...state, assignments:[...state.assignments.filter(a => !names.has(a.presetName)), ...[...names].map(presetName => ({ presetName, groupKey, groupName:group.name }))] });
+    }
+    function remove(groupKey, items) {
+        const group = list(items).find(g => g.key === groupKey);
+        if (!group || groupKey === '__ungrouped__') throw new Error('请选择要移除的分组。');
+        const state = read(), names = new Set(group.items.map(item => item.name));
+        const assignments = state.assignments.map(a => names.has(a.presetName) || a.groupKey === groupKey ? { presetName:a.presetName, groupKey:'__ungrouped__', groupName:'未分组' } : a);
+        for (const name of names) if (!assignments.some(a => a.presetName === name)) assignments.push({ presetName:name, groupKey:'__ungrouped__', groupName:'未分组' });
+        write({ groups:state.groups.filter(g => g.key !== groupKey), assignments, removedAuto:group.custom ? state.removedAuto : [...new Set([...state.removedAuto,groupKey])] });
+    }
+    function renamePreset(oldName, newName) {
+        if (!oldName || !newName || oldName === newName) return;
+        const state = read();
+        if (state.assignments.some(a => a.presetName === oldName)) write({ ...state, assignments:state.assignments.map(a => a.presetName === oldName ? { ...a, presetName:newName } : a) });
+    }
+    function deletePreset(name) {
+        const state = read();
+        if (state.assignments.some(a => a.presetName === name)) write({ ...state, assignments:state.assignments.filter(a => a.presetName !== name) });
+    }
+    return { list, create, move, remove, renamePreset, deletePreset };
+}
+
 export function createPresetTools({ context, settings, onRefresh }) {
     let openai, presetModule, destroyed = false, query = '', modal, busy = false;
     const bars = new Map();
     let nativeSelect=null,presetLaunch=null,switchHost=null,selectObserver=null;
     const pm = () => openai?.promptManager;
     const fallback = () => openai?.oai_settings ?? context.chatCompletionSettings ?? {};
+    const presetGrouping=createPresetGrouping({settings,onSave:()=>context.saveSettingsDebounced?.()});
     const originalDefaults=createPresetDefaults({settings,onSave:()=>context.saveSettingsDebounced?.()});
     const ready = Promise.all([
         import('../../../openai.js').then(module => { openai = module; }),
@@ -152,8 +220,8 @@ export function createPresetTools({ context, settings, onRefresh }) {
     const sliders=createPresetSliderGuard({enabled:()=>settings.search,getSettings:fallback,getBindings:()=>openai?.settingsToUpdate,getPreset:()=>originalDefaults.get(currentPresetName())});
     const defaultSubscriptions=[];
     for(const [event,handler] of [
-        ['PRESET_RENAMED',data=>{if(data?.apiId==='openai'){originalDefaults.rename(data.oldName,data.newName);onRefresh();}}],
-        ['PRESET_DELETED',data=>{if(data?.apiId==='openai'){originalDefaults.remove(data.name);onRefresh();}}],
+        ['PRESET_RENAMED',data=>{if(data?.apiId==='openai'){originalDefaults.rename(data.oldName,data.newName);presetGrouping.renamePreset(data.oldName,data.newName);onRefresh();}}],
+        ['PRESET_DELETED',data=>{if(data?.apiId==='openai'){originalDefaults.remove(data.name);presetGrouping.deletePreset(data.name);onRefresh();}}],
     ]){
         const type=context.eventTypes?.[event]??context.event_types?.[event];
         if(type&&context.eventSource?.on){context.eventSource.on(type,handler);defaultSubscriptions.push([type,handler]);}
@@ -296,8 +364,8 @@ export function createPresetTools({ context, settings, onRefresh }) {
         }
         await post('/api/presets/delete', { name:item.name, apiId:'openai' });
         delete preset_names[item.name];option?.remove();
-        if(newName){switchProfiles.renamePreset(item.name,newName);originalDefaults.rename(item.name,newName);}
-        else {switchProfiles.deletePreset(item.name);originalDefaults.remove(item.name);}
+        if(newName){switchProfiles.renamePreset(item.name,newName);originalDefaults.rename(item.name,newName);presetGrouping.renamePreset(item.name,newName);}
+        else {switchProfiles.deletePreset(item.name);originalDefaults.remove(item.name);presetGrouping.deletePreset(item.name);}
         if (wasCurrent) {
             const next = newName || Object.keys(preset_names)[0];
             if (newName) {
@@ -352,9 +420,38 @@ export function createPresetTools({ context, settings, onRefresh }) {
         const tabs = el('div', { className:'bs-preset-actions' });
         const filter = el('input', { className:'text_pole', type:'search', placeholder:'搜索预设名称' });filter.setAttribute('aria-label','搜索预设');
         const pickerTools=el('div',{className:'bs-preset-picker-tools'});
-        let editing=false;
-        const batchButton=button('批量管理',()=>{editing=!editing;batchButton.textContent=editing?'完成管理':'批量管理';load('saved');});
-        pickerTools.append(filter,batchButton);
+        let editing=false, grouping=false;
+        const batchButton=button('批量管理',()=>{editing=!editing;grouping=false;load('saved');});
+        const groupButton=button('分组管理',()=>{grouping=!grouping;editing=false;load('saved');});
+        pickerTools.append(filter);
+        const pickerModes=el('div',{className:'bs-preset-picker-modes'});
+        pickerModes.append(groupButton,batchButton);pickerTools.append(pickerModes);
+        const groupControls=el('div',{className:'bs-preset-group-controls'});
+        const newGroupForm=el('form',{className:'bs-preset-group-create'});
+        const newGroupName=el('input',{className:'text_pole',placeholder:'新分组名称',maxLength:80,ariaLabel:'新分组名称'});
+        const createGroup=el('button',{type:'submit',className:'menu_button'},'新建分组');
+        newGroupForm.append(newGroupName,createGroup);
+        const groupTarget=el('select',{className:'text_pole',ariaLabel:'目标分组'});
+        const removeGroup=button('移除分组',()=>{
+            if(busy)return;
+            try{ensureCatalog();presetGrouping.remove(groupTarget.value,items);selected.clear();render();status.textContent='已移除分组，预设已保留在「未分组」。';}
+            catch(error){status.textContent=error.message;}
+        });
+        const targetRow=el('div',{className:'bs-preset-group-target'});targetRow.append(groupTarget,removeGroup);
+        const selectionTools=el('div',{className:'bs-preset-group-selection'});
+        const moveGroup=button('移入此组',()=>{
+            if(busy)return;
+            try{ensureCatalog();const count=selected.size;presetGrouping.move([...selected],groupTarget.value,items);selected.clear();render();status.textContent=`已移动 ${count} 份预设。`;}
+            catch(error){status.textContent=error.message;}
+        });
+        selectionTools.append(button('全选搜索结果',()=>{visible().forEach(item=>selected.add(item.id));render();}),button('取消选择',()=>{selected.clear();render();}),moveGroup);
+        groupControls.append(newGroupForm,targetRow,selectionTools);
+        groupTarget.addEventListener('change',()=>{removeGroup.disabled=groupTarget.value==='__ungrouped__';});
+        newGroupForm.addEventListener('submit',event=>{
+            event.preventDefault();if(busy)return;
+            try{ensureCatalog();const key=presetGrouping.create(newGroupName.value,items);newGroupName.value='';render();groupTarget.value=key;removeGroup.disabled=false;status.textContent='已新建分组，勾选预设后点「移入此组」。';}
+            catch(error){status.textContent=error.message;}
+        });
         const controls = el('div', { className:'bs-preset-actions' });
         const prefix = el('input', { className:'text_pole', placeholder:'统一前缀', 'ariaLabel':'统一前缀' });
         const suffix = el('input', { className:'text_pole', placeholder:'统一后缀', 'ariaLabel':'统一后缀' });
@@ -365,27 +462,39 @@ export function createPresetTools({ context, settings, onRefresh }) {
         let mode='saved', items=[], selected=new Set(), drafts=new Map();
         const groupOpen=new Map();
         const visible = () => items.filter(item => matches(`${item.name}\n${item.content ?? ''}`, termsFor(filter.value)));
+        const ensureCatalog = () => {
+            const current=manager.getAllPresets();
+            if(current.length!==items.length || items.some(item=>!current.includes(item.name))) {load('saved');throw new Error('预设列表已变化，请重新勾选。');}
+        };
         const render = () => {
             list.replaceChildren();
             const shown=visible();
             const containers=new Map();
             if(!editing) {
                 const shownIds=new Set(shown.map(item=>item.id));
-                for(const group of groupPresets(items)) {
+                for(const group of presetGrouping.list(items)) {
                     const members=group.items.filter(item=>shownIds.has(item.id));
-                    if(!members.length)continue;
+                    if(!members.length && (filter.value.trim() || !group.custom))continue;
                     const section=el('details',{className:'bs-preset-group'});
                     section.dataset.group=group.key;
                     section.open=!!filter.value.trim() || (groupOpen.get(group.key) ?? true);
                     const summary=el('summary');
-                    summary.append(el('span',{},group.name),el('small',{},String(members.length)));
+                    const icon=el('span',{className:'bs-preset-group-icon'});icon.setAttribute('aria-hidden','true');icon.innerHTML='<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2.5 6V4h5l2 2h8v10h-15V6h5l2 2h8"/></svg>';
+                    summary.append(icon,el('span',{className:'bs-preset-group-title'},group.name),el('small',{className:'bs-preset-group-kind'},group.custom?'自定义':'分组'),el('small',{className:'bs-preset-group-count'},`${members.length} 份`));
                     section.append(summary);
                     section.addEventListener('toggle',()=>{if(!filter.value.trim() && section.isConnected)groupOpen.set(group.key,section.open);});
+                    if(!members.length)section.append(el('p',{className:'bs-preset-group-empty'},'暂无预设，可在分组管理中添加'));
                     list.append(section);
                     for(const item of members)containers.set(item.id,section);
                 }
             }
             for (const item of shown) {
+                if(grouping) {
+                    const row=el('label',{className:'bs-preset-group-member'});
+                    const check=el('input',{type:'checkbox',checked:selected.has(item.id)});check.setAttribute('aria-label',`分组选择 ${item.name}`);
+                    check.addEventListener('change',()=>{check.checked?selected.add(item.id):selected.delete(item.id);updateCount();});
+                    row.append(check,el('span',{},item.name));containers.get(item.id).append(row);continue;
+                }
                 if(!editing) {
                     const option=button('',async()=>{
                         if(busy)return;
@@ -419,25 +528,39 @@ export function createPresetTools({ context, settings, onRefresh }) {
                 row.append(text,draft); list.append(row);
             }
             if (!list.childElementCount) list.append(el('p', {}, '没有匹配的项目'));
+            if(grouping) {
+                const previous=groupTarget.value;
+                groupTarget.replaceChildren();
+                for(const group of presetGrouping.list(items).filter(g=>g.key!=='__ungrouped__')) groupTarget.append(el('option',{value:group.key},`${group.name}${group.custom?' · 自定义':''}`));
+                groupTarget.append(el('option',{value:'__ungrouped__'},'未分组'));
+                if([...groupTarget.options].some(option=>option.value===previous))groupTarget.value=previous;
+                removeGroup.disabled=groupTarget.value==='__ungrouped__';
+            }
             updateCount();
         };
-        const updateCount = () => { if(!editing){status.textContent=`${visible().length} / ${items.length} 份预设`;return;} status.textContent=`${mode==='saved'?'整份 Chat Completion 预设':'当前预设条目'} · 已选 ${selected.size} / ${items.length} 项`; };
+        const updateCount = () => { if(grouping){status.textContent=`已选 ${selected.size} / ${items.length} 份预设`;return;} if(!editing){status.textContent=`${visible().length} / ${items.length} 份预设`;return;} status.textContent=`${mode==='saved'?'整份 Chat Completion 预设':'当前预设条目'} · 已选 ${selected.size} / ${items.length} 项`; };
         const load = nextMode => {
             mode=nextMode; selected.clear(); drafts.clear(); filter.value='';
-            tabs.hidden=controls.hidden=names.hidden=footer.hidden=note.hidden=!editing;
-            filter.placeholder=editing?'搜索名称 / 条目内容':'搜索预设名称';
+            groupControls.hidden=!grouping;
+            groupButton.textContent=grouping?'完成分组':'分组管理';batchButton.textContent=editing?'完成管理':'批量管理';
+            groupButton.setAttribute('aria-pressed',String(grouping));batchButton.setAttribute('aria-pressed',String(editing));
+            dialog.classList.toggle('bs-preset-grouping',grouping);
+            heading.querySelector('strong').textContent=grouping?'预设分组':'预设';
+            heading.querySelector('small').textContent=grouping?'勾选预设，移入指定分组':'选择要使用的预设';
+            tabs.hidden=controls.hidden=names.hidden=footer.hidden=!editing;note.hidden=!(editing||grouping);
+            filter.placeholder=grouping?'搜索要分组的预设':editing?'搜索名称 / 条目内容':'搜索预设名称';
             if (mode==='entries') {
                 const service=pm().serviceSettings;
                 snapshot={prompts:service.prompts,order:service.prompt_order,character:pm().activeCharacter};
             }
             items = mode==='saved' ? manager.getAllPresets().map(name=>({id:name,name})) : entries().map(p=>({ ...p,id:p.identifier }));
             for (const tab of tabs.children) tab.setAttribute('aria-pressed',String(tab.dataset.mode===mode));
-            note.textContent=mode==='saved' ? '勾选后可逐项填写新名称，或统一加前后缀。改名保留预设内容；删除前会显示确认。' : '只修改当前使用的条目。内置条目禁止删除；如需覆盖已保存的整份预设，完成后再点酒馆原来的保存按钮。';
+            note.textContent=grouping ? '移除分组会保留预设并移入「未分组」，不会删除预设。' : mode==='saved' ? '勾选后可逐项填写新名称，或统一加前后缀。改名保留预设内容；删除前会显示确认。' : '只修改当前使用的条目。内置条目禁止删除；如需覆盖已保存的整份预设，完成后再点酒馆原来的保存按钮。';
             render();
         };
         const setBusy = value => {
             busy=value;
-            dialog.querySelectorAll('button,input').forEach(node=>{node.disabled=value;});
+            dialog.querySelectorAll('button,input,select').forEach(node=>{node.disabled=value;});
         };
         const run = async deleting => {
             if (busy) return;
@@ -477,7 +600,7 @@ export function createPresetTools({ context, settings, onRefresh }) {
         const note=el('div',{className:'bs-theme-note'});
         filter.addEventListener('input',render);
         footer.classList.add('bs-preset-picker-footer');
-        dialog.append(header,pickerTools,tabs,controls,names,status,list,footer,note);
+        dialog.append(header,pickerTools,groupControls,tabs,controls,names,status,list,footer,note);
         dialog.addEventListener('cancel',event=>{if(busy)event.preventDefault();});
         dialog.addEventListener('close',()=>{dialog.remove();if(modal===dialog)modal=null;});
         document.body.append(dialog);load('saved');dialog.showModal();

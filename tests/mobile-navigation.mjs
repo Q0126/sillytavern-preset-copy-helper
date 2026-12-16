@@ -16,8 +16,8 @@ await page.route('https://st.test/**',async route=>{
  if(url.pathname==='/scripts/preset-manager.js')return route.fulfill({contentType:'application/javascript',body:'export const getPresetManager=()=>window.fixture.manager;'});
  if(url.pathname.startsWith('/scripts/extensions/third-party/bs/')){const name=url.pathname.split('/').at(-1);return route.fulfill({contentType:name.endsWith('.css')?'text/css':'application/javascript',body:fs.readFileSync(`${root}/${name}`,'utf8')});}
  return route.fulfill({contentType:'text/html',body:`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/scripts/extensions/third-party/bs/style.css"><style>body{margin:0;font:16px sans-serif;background:#eee;--SmartThemeBlurTintColor:#fff;--SmartThemeBodyColor:#222;--SmartThemeChatTintColor:#fafafa;--SmartThemeBorderColor:#aaa5;--SmartThemeQuoteColor:#675ad0}#chat{height:50vh;overflow:auto}.mes{padding:20px}.menu_button{border-radius:8px}button{cursor:pointer}#bs-pc-settings-content{padding:10px}</style></head><body><div id="preset-row"><select id="settings_preset_openai"></select></div><div id="bs-pc-settings-content"></div><div id="chat"></div><script type="module">
- import {createPresetTools} from '/scripts/extensions/third-party/bs/preset-tools.js?v=1.10.1';
- import {createChatNavigation} from '/scripts/extensions/third-party/bs/chat-navigation.js?v=1.10.1';
+ import {createPresetTools} from '/scripts/extensions/third-party/bs/preset-tools.js?v=1.11.0';
+ import {createChatNavigation} from '/scripts/extensions/third-party/bs/chat-navigation.js?v=1.11.0';
  const names=['Default','v1.0','哥哥','小冰块❄️3.86正式版','我爱你,宝宝','我爱你宝宝','打工喵 特别版v_1.3','爱神-Gemini v1.3','爱神-Gemini v1.4','【Puppy】小狗之神-4ac-冬日微醺-重制版v2.4','【Puppy】另一个预设'];
  const select=document.querySelector('select');names.forEach((name,i)=>select.add(new Option(name,String(i))));
  const model={prompts:[],prompt_order:[],preset_settings_openai:'Default'};
@@ -32,11 +32,39 @@ await page.route('https://st.test/**',async route=>{
 await page.goto('https://st.test/');await page.waitForFunction(()=>window.ready);
 await page.locator('#bs-preset-launch').click();await page.locator('.bs-preset-group').first().waitFor();
 assert.equal(await page.locator('.bs-preset-group').count(),5);
-assert.equal(await page.locator('.bs-preset-group').last().locator('summary span').textContent(),'未分组');
+await page.emulateMedia({reducedMotion:'reduce'});assert.equal(await page.locator('.bs-preset-group summary').first().evaluate(el=>getComputedStyle(el,'::before').transitionDuration),'0s');await page.emulateMedia({reducedMotion:'no-preference'});
+assert.equal(await page.locator('.bs-preset-group').last().locator('summary .bs-preset-group-title').textContent(),'未分组');
 const puppy=page.locator('[data-group="puppy"]');await puppy.locator('summary').click();assert.equal(await puppy.locator('.bs-preset-option').first().isVisible(),false);
 await page.getByRole('searchbox',{name:'搜索预设',exact:true}).fill('另一个');await page.locator('.bs-preset-picker').getByText('【Puppy】另一个预设',{exact:true}).waitFor({state:'visible'});
 await page.getByRole('searchbox',{name:'搜索预设',exact:true}).fill('');assert.equal(await puppy.locator('.bs-preset-option').first().isVisible(),false);
 await page.screenshot({path:path.join(os.tmpdir(),'bs-presets-mobile.png')});
+await page.getByRole('button',{name:'分组管理',exact:true}).click();
+await page.getByRole('textbox',{name:'新分组名称',exact:true}).fill('常用预设');
+await page.getByRole('button',{name:'新建分组',exact:true}).click();
+await page.getByRole('searchbox',{name:'搜索预设',exact:true}).fill('Default');
+await page.getByRole('checkbox',{name:'分组选择 Default',exact:true}).check();
+await page.getByRole('button',{name:'移入此组',exact:true}).click();
+await page.getByRole('searchbox',{name:'搜索预设',exact:true}).fill('');
+await page.screenshot({path:path.join(os.tmpdir(),'bs-custom-groups-mobile.png')});
+for(const size of [{width:320,height:640},{width:360,height:400}]) {
+ await page.setViewportSize(size);
+ const fit=await page.locator('.bs-preset-picker').evaluate(el=>{const box=el.getBoundingClientRect();return {x:box.x,right:box.right,y:box.y,bottom:box.bottom,width:el.clientWidth,scroll:el.scrollWidth};});
+ assert.ok(fit.x>=0&&fit.right<=size.width&&fit.y>=0&&fit.bottom<=size.height,JSON.stringify(fit));assert.ok(fit.scroll<=fit.width+1,JSON.stringify(fit));
+ await page.getByRole('button',{name:'新建分组',exact:true}).scrollIntoViewIfNeeded();assert.equal(await page.getByRole('button',{name:'新建分组',exact:true}).isVisible(),true);
+}
+await page.setViewportSize({width:390,height:844});
+await page.evaluate(()=>{const body=document.body;body.style.setProperty('--SmartThemeBlurTintColor','#242631');body.style.setProperty('--SmartThemeBodyColor','#eeeeee');body.style.setProperty('--SmartThemeChatTintColor','#1d202c');body.style.setProperty('--SmartThemeBorderColor','#ffffff30');body.style.color='#eeeeee';});
+await page.screenshot({path:path.join(os.tmpdir(),'bs-custom-groups-dark.png')});
+await page.evaluate(()=>{for(const name of ['--SmartThemeBlurTintColor','--SmartThemeBodyColor','--SmartThemeChatTintColor','--SmartThemeBorderColor'])document.body.style.removeProperty(name);document.body.style.removeProperty('color');});
+
+await page.getByRole('button',{name:'完成分组',exact:true}).click();
+const manual=page.locator('.bs-preset-group').filter({has:page.locator('summary .bs-preset-group-title',{hasText:'常用预设'})});
+assert.equal(await manual.locator('.bs-preset-option').count(),1);
+await page.getByRole('button',{name:'关闭',exact:true}).click();await page.locator('#bs-preset-launch').click();
+await manual.locator('.bs-preset-option').waitFor();
+await page.getByRole('button',{name:'分组管理',exact:true}).click();await page.getByRole('button',{name:'移除分组',exact:true}).click();
+assert.equal(await manual.count(),0);await page.getByRole('button',{name:'完成分组',exact:true}).click();
+
 await page.getByRole('button',{name:'关闭',exact:true}).click();await page.getByRole('button',{name:'打开聊天导航'}).click();
 assert.equal(await page.locator('.bs-chat-nav-menu button').count(),4);assert.ok((await page.locator('.bs-chat-nav-modal').boundingBox()).height<300);
 await page.screenshot({path:path.join(os.tmpdir(),'bs-navigation-mobile.png')});

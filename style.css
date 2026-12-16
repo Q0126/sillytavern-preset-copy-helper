@@ -225,15 +225,6 @@ body.bs-pc-protect #chat .mes .mes_text :is(button,input,textarea,select,[conten
 .bs-preset-default { display:inline; margin-inline-start:6px; font-size:11px; font-weight:normal; opacity:.65; white-space:nowrap; }
 .bs-pc-version { margin-inline-start:8px; font-size:11px; font-weight:normal; opacity:.6; }
 
-/* Display-only preset prefix groups. */
-.bs-preset-group { border-bottom:1px solid var(--SmartThemeBorderColor,#7774); }
-.bs-preset-group > summary { display:flex; align-items:center; gap:8px; padding:12px 4px; cursor:pointer; list-style:none; font-size:14px; font-weight:600; }
-.bs-preset-group > summary::-webkit-details-marker { display:none; }
-.bs-preset-group > summary::before { content:'▸'; width:12px; transition:transform .15s; }
-.bs-preset-group[open] > summary::before { transform:rotate(90deg); }
-.bs-preset-group > summary > small { margin-inline-start:auto; opacity:.6; font-weight:normal; }
-.bs-preset-group > .bs-preset-option { padding-inline-start:20px; }
-.bs-preset-group > summary:focus-visible { outline:2px solid var(--SmartThemeQuoteColor,currentColor); outline-offset:-2px; }
 /* One QR entry opens a compact four-action menu. */
 .bs-theme-modal.bs-chat-nav-modal { width:min(440px,calc(100vw - 24px)); height:fit-content; min-height:0; max-height:calc(100dvh - 32px); margin:auto; border-radius:14px; }
 .bs-chat-nav-modal .bs-theme-header { padding:12px; gap:8px; }
@@ -254,4 +245,49 @@ body.bs-pc-protect #chat .mes .mes_text :is(button,input,textarea,select,[conten
 .bs-chat-nav-result:focus-visible { outline:2px solid var(--SmartThemeQuoteColor,currentColor); outline-offset:-2px; }
 .bs-chat-nav-settings { display:flex; align-items:start; flex-direction:column; gap:4px; padding:4px 0; }
 .bs-chat-nav-settings > small { font-size:11px; opacity:.7; }
-@media(prefers-reduced-motion:reduce) { .bs-preset-group > summary::before { transition:none; } }
+
+/* Folder bars remain distinct from preset rows, including themed typography. */
+.bs-preset-picker .bs-preset-group { margin:0 0 12px; border:1px solid var(--SmartThemeBorderColor,#7774); border-radius:10px; overflow:hidden; }
+.bs-preset-picker .bs-preset-group > summary { box-sizing:border-box; display:flex; align-items:center; cursor:pointer; list-style:none; gap:8px; min-height:44px; padding:9px 10px; border-inline-start:3px solid var(--SmartThemeQuoteColor,#b38d61); background:var(--SmartThemeBorderColor,#7773); font:600 13px/1.4 system-ui,sans-serif!important; }
+.bs-preset-picker .bs-preset-group > summary::before { content:'▸'; flex:none; width:9px; font:12px/1 sans-serif; transition:transform .15s; }
+.bs-preset-group[open] > summary::before { transform:rotate(90deg); }
+.bs-preset-group > summary::-webkit-details-marker { display:none; }
+.bs-preset-group > summary:focus-visible { outline:2px solid var(--SmartThemeQuoteColor,currentColor); outline-offset:-2px; }
+.bs-preset-group-icon { flex:none; display:inline-flex; width:16px; height:16px; opacity:.7; }
+.bs-preset-group-title { flex:1; min-width:0; overflow-wrap:anywhere; font:inherit!important; }
+.bs-preset-picker .bs-preset-group > summary > .bs-preset-group-kind { flex:none; margin:0; font:500 10px/1.4 system-ui,sans-serif!important; opacity:.6; }
+.bs-preset-picker .bs-preset-group > summary > .bs-preset-group-count { flex:none; margin:0; padding:2px 6px; border:1px solid var(--SmartThemeBorderColor,#7774); border-radius:5px; font:500 10px/1.4 system-ui,sans-serif!important; opacity:.8; white-space:nowrap; }
+.bs-preset-picker .bs-preset-group > .bs-preset-option { width:calc(100% - 18px); min-height:52px; margin:0 0 0 18px; padding:10px 10px 10px 4px; }
+.bs-preset-picker .bs-preset-group > .bs-preset-option:last-child { border-bottom:0; }
+.bs-preset-picker .bs-preset-option[aria-pressed="true"] { background:var(--SmartThemeBorderColor,#7772); }
+.bs-preset-group-empty { padding:12px; margin:0; font:12px/1.5 system-ui,sans-serif; opacity:.6; }
+.bs-preset-picker .bs-preset-picker-tools { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
+.bs-preset-picker .bs-preset-picker-tools > input.text_pole { flex:1 1 170px; }
+.bs-preset-picker-modes { display:flex; flex:none; flex-wrap:wrap; gap:6px; margin-inline-start:auto; }
+.bs-preset-picker-modes > .menu_button { min-height:36px; margin:0; padding:6px 8px; font-size:12px!important; white-space:nowrap; }
+.bs-preset-picker-modes > [aria-pressed="true"] { border-color:var(--SmartThemeQuoteColor,currentColor); }
+.bs-preset-group-controls { flex:none; display:flex; flex-direction:column; gap:8px; margin:0 16px 10px; padding:10px; border:1px solid var(--SmartThemeBorderColor,#7774); border-radius:10px; }
+.bs-preset-group-create,.bs-preset-group-target { display:flex; align-items:center; gap:6px; margin:0; }
+.bs-preset-group-controls :is(input,select).text_pole { box-sizing:border-box; flex:1; width:0; min-width:0; min-height:36px; margin:0; padding:6px 8px; font-size:13px!important; color:inherit; background-color:var(--SmartThemeChatTintColor,#1d202c); }
+.bs-preset-group-controls .menu_button { flex:none; min-height:36px; margin:0; padding:6px 8px; font-size:12px!important; white-space:nowrap; }
+.bs-preset-group-selection { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+.bs-preset-group-selection > .menu_button:last-child { margin-inline-start:auto; border-color:var(--SmartThemeQuoteColor,currentColor); }
+.bs-preset-group-member { display:flex; align-items:center; gap:10px; min-height:44px; padding:9px 12px 9px 20px; border-bottom:1px solid var(--SmartThemeBorderColor,#7773); cursor:pointer; }
+.bs-preset-group-member:last-child { border-bottom:0; }
+.bs-preset-group-member > input { flex:none; margin:0; }
+.bs-preset-group-member > span { min-width:0; overflow-wrap:anywhere; font-size:13px; }
+.bs-preset-grouping > .bs-theme-scroll { flex:1 1 auto; }
+@media(max-width:400px) {
+    .bs-preset-picker .bs-preset-picker-tools > input.text_pole { flex-basis:100%; }
+    .bs-preset-picker .bs-preset-picker-modes { margin-inline-start:0; }
+    .bs-preset-group-controls { margin-inline:12px; }
+}
+
+.bs-preset-group-icon > svg { width:100%; height:100%; }
+
+@media(max-height:560px) {
+    .bs-preset-picker.bs-preset-grouping { overflow-y:auto; }
+    .bs-preset-grouping > .bs-theme-scroll { flex:none; min-height:140px; max-height:50dvh; }
+}
+
+@media(prefers-reduced-motion:reduce) { .bs-preset-picker .bs-preset-group > summary::before { transition:none; } }
