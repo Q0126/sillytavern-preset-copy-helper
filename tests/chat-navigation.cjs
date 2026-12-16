@@ -11,7 +11,7 @@ async function main(){
     w.HTMLDialogElement.prototype.close=function(){this.open=false;this.dispatchEvent(new w.Event('close'));};
     const warnings=[];w.console.warn=(...args)=>warnings.push(args);
     const source=fs.readFileSync(path.join(__dirname,'../chat-navigation.js'),'utf8');
-    w.eval(source.replaceAll('export function ','function ')+'\nwindow.api={createChatNavigation,searchChat};');
+    w.eval(source.replaceAll('export function ','function ')+'\nwindow.api={createChatNavigation,searchChat,chatSearchRange};');
     const chat=Array.from({length:120},(_,i)=>({mes:`needle shared ${i} <img src=x onerror=bad()>`,name:i%2?'Character':'User',is_user:!(i%2)}));
     chat[2].mes='FULLWIDTH ＡＢＣ 中文旧消息';
     const chatBox=d.querySelector('#chat'),scrolls=[];
@@ -29,6 +29,11 @@ async function main(){
     assert.equal(creates,1);assert.equal(settings.chatNavigationSet,'白水水·聊天导航 (2)');assert.equal(sets.get(settings.chatNavigationSet).qrList.length,1);assert.equal(sets.get(settings.chatNavigationSet).qrList[0].message,'/bs-chat-nav');assert.equal(sets.get('白水水·聊天导航').qrList[0].message,'/echo keep');assert.equal(adds,1);assert.equal(saves,1);
     for(let i=0;i<10;i++)tool.refresh();await settle();assert.equal(creates,1);assert.equal(adds,1);assert.equal(d.querySelectorAll('.bs-chat-nav-settings').length,1);
     const matches=w.api.searchChat(chat,'abc 中文');assert.equal(matches.length,1);assert.equal(matches[0].floor,2);assert.equal(w.api.searchChat(chat,'').length,0);
+    assert.deepEqual(Array.from(w.api.searchChat(chat,'needle',{start:10,end:12}),x=>x.floor),[10,11,12]);
+    assert.deepEqual(Array.from(w.api.searchChat(chat,'needle',{start:0,end:0}),x=>x.floor),[0]);
+    assert.equal(w.api.searchChat(chat,'abc',{start:2,end:2})[0].floor,2);
+    assert.deepEqual({...w.api.chatSearchRange(chat.length,'','')},{start:0,end:119});
+    for(const scope of [{start:-1},{end:120},{start:3,end:2},{start:1.5},{end:'bad'}])assert.throws(()=>w.api.searchChat(chat,'needle',scope));
     const click=text=>{const button=[...d.querySelectorAll('button')].find(el=>el.textContent===text);assert.ok(button,text);button.click();};
     const popup=()=>d.querySelector('.bs-chat-nav-modal');
     await commands['bs-chat-nav'].callback();assert.ok(popup());assert.equal(d.querySelector('.bs-chat-nav-menu').children.length,4);assert.match(popup().textContent,/0–119/);
@@ -37,7 +42,14 @@ async function main(){
     tool.open();click('跳转指定楼层');const input=d.querySelector('[type=number]'),form=input.form;input.value='2';form.dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));await settle();assert.equal(jumps.at(-1),'/chat-jump 2');
     tool.open();click('跳转指定楼层');const invalid=d.querySelector('[type=number]');const before=jumps.length;for(const value of ['','-1','120','1.5']){invalid.value=value;invalid.form.dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));}await settle();assert.equal(jumps.length,before);
     click('搜索聊天记录');const search=d.querySelector('[type=search]');search.value='needle';search.dispatchEvent(new w.Event('input'));await new Promise(resolve=>setTimeout(resolve,200));assert.equal(d.querySelectorAll('.bs-chat-nav-result').length,50);assert.equal(d.querySelector('.bs-chat-nav-result-meta .bs-chat-nav-floor').textContent,'#0');assert.equal(d.querySelector('.bs-chat-nav-result-meta .bs-chat-nav-speaker').textContent,'User');assert.ok(d.querySelector('.bs-chat-nav-result > .bs-chat-nav-snippet'));assert.equal(d.querySelector('.bs-chat-nav-snippet').textContent.includes('\n'),false);assert.match(d.querySelector('[role=status]').textContent,/119/);assert.equal(d.querySelector('.bs-chat-nav-results img'),null);click('显示更多结果');assert.equal(d.querySelectorAll('.bs-chat-nav-result').length,100);
+    const rangeStart=d.querySelector('[aria-label="起始楼层"]'),rangeEnd=d.querySelector('[aria-label="结束楼层"]');
+    rangeStart.value='10';rangeEnd.value='12';rangeEnd.dispatchEvent(new w.Event('input'));await new Promise(resolve=>setTimeout(resolve,200));assert.equal(d.querySelectorAll('.bs-chat-nav-result').length,3);assert.deepEqual([...d.querySelectorAll('.bs-chat-nav-floor')].map(n=>n.textContent),['#10','#11','#12']);
+    search.value='shared';search.dispatchEvent(new w.Event('input'));await new Promise(resolve=>setTimeout(resolve,200));assert.equal(d.querySelectorAll('.bs-chat-nav-result').length,3);assert.equal(rangeStart.value,'10');
+    rangeEnd.value='4';rangeEnd.dispatchEvent(new w.Event('input'));await new Promise(resolve=>setTimeout(resolve,200));assert.equal(d.querySelectorAll('.bs-chat-nav-result').length,0);assert.match(d.querySelector('[role=status]').textContent,/不能大于/);
+    click('全部楼层');assert.equal(rangeStart.value,'');assert.equal(rangeEnd.value,'');assert.equal(d.querySelectorAll('.bs-chat-nav-result').length,50);
     search.value='abc 中文';search.dispatchEvent(new w.Event('input'));await new Promise(resolve=>setTimeout(resolve,200));assert.equal(d.querySelectorAll('.bs-chat-nav-result').length,1);assert.match(d.querySelector('.bs-chat-nav-result').textContent,/#2/);d.querySelector('.bs-chat-nav-result').click();await settle();assert.equal(jumps.at(-1),'/chat-jump 2');assert.equal(popup(),null);
+    tool.open();click('搜索聊天记录');let first=d.querySelector('[aria-label="起始楼层"]'),last=d.querySelector('[aria-label="结束楼层"]');first.value='5';last.value='8';last.dispatchEvent(new w.Event('input'));click('关闭');
+    tool.open();click('搜索聊天记录');assert.equal(d.querySelector('[aria-label="起始楼层"]').value,'5');assert.equal(d.querySelector('[aria-label="结束楼层"]').value,'8');events.get('chat')();tool.open();click('搜索聊天记录');assert.equal(d.querySelector('[aria-label="起始楼层"]').value,'');click('关闭');
     assert.equal(d.querySelector('[mesid="2"]'),null,'search/jump uses host, never fabricates old DOM');
     tool.open();chatId='chat-B';click('一键回顶');await settle();assert.match(d.querySelector('[role=status]').textContent,/聊天已切换/);assert.ok(popup());events.get('chat')();assert.equal(popup(),null);
     tool.open();const staleScrolls=scrolls.length;chatId='chat-C';click('一键回底');await settle();assert.match(d.querySelector('[role=status]').textContent,/聊天已切换/);assert.equal(scrolls.length,staleScrolls);click('关闭');

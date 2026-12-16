@@ -373,3 +373,23 @@ body.bs-pc-protect #chat .mes .mes_text :is(button,input,textarea,select,[conten
 .bs-chat-nav-result > .bs-chat-nav-snippet { display:-webkit-box!important; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden; white-space:normal!important; word-break:break-word; overflow-wrap:anywhere; font-size:13px!important; font-weight:400!important; line-height:1.65!important; opacity:.8; }
 @media(max-width:360px) { .bs-preset-picker[data-preset-layout="b"] .bs-preset-categories { width:88px; padding-inline:6px; } .bs-preset-category { padding-inline:8px; } .bs-preset-picker[data-preset-layout="b"]:not(.bs-preset-grouping):not(.bs-preset-editing) .bs-preset-list { padding-inline:10px; } }
 @media(max-height:560px) { .bs-preset-grouping > .bs-preset-library { min-height:140px; flex:none; height:40dvh; } }
+
+/* Explicit horizontal sizing avoids narrow theme button rules in settings. */
+.bs-chat-nav-settings > .menu_button { display:inline-flex!important; align-items:center; justify-content:center; flex:none; width:auto!important; min-width:max-content!important; max-width:100%; min-height:32px; margin:0; padding:5px 10px; font-size:13px!important; line-height:20px!important; white-space:nowrap!important; word-break:keep-all!important; overflow-wrap:normal!important; writing-mode:horizontal-tb!important; }
+.bs-chat-nav-scope { display:grid; grid-template-columns:minmax(0,1fr) 10px minmax(0,1fr) auto; align-items:end; gap:6px; margin:0 0 10px; flex:none; }
+.bs-chat-nav-scope > label { display:flex; flex-direction:column; gap:4px; min-width:0; }
+.bs-chat-nav-scope > label > span { font-size:11px!important; line-height:1.4!important; opacity:.6; }
+.bs-chat-nav-modal .bs-chat-nav-scope input.text_pole { box-sizing:border-box; width:100%; min-width:0; height:34px!important; min-height:34px!important; margin:0!important; padding:5px 7px!important; font-size:13px!important; line-height:20px!important; }
+.bs-chat-nav-scope-divider { align-self:end; display:grid; place-items:center; height:34px; font-size:13px; opacity:.5; }
+.bs-chat-nav-modal .bs-chat-nav-scope > .menu_button { height:34px!important; min-height:34px!important; width:auto!important; margin:0!important; padding:5px 7px!important; font-size:11px!important; line-height:20px!important; white-space:nowrap!important; }
+.bs-chat-nav-scope[aria-invalid="true"] input { border-color:#bc6666!important; }
+/* A sizeable chevron with a full-width disclosure target and animated body. */
+.bs-preset-picker .bs-preset-group > summary { min-height:40px; gap:9px; }
+.bs-preset-picker .bs-preset-group > summary::before { display:none!important; content:none!important; }
+.bs-preset-fold-icon { display:inline-flex; align-items:center; justify-content:center; flex:none; width:20px; height:20px; opacity:.65; transform:rotate(0); transition:transform 220ms cubic-bezier(.2,.7,.2,1); }
+.bs-preset-fold-icon > svg { width:18px; height:18px; }
+.bs-preset-group[data-expanded="true"] > summary > .bs-preset-fold-icon { transform:rotate(90deg); }
+.bs-preset-picker .bs-preset-pane-heading { padding:17px 0 13px; }
+.bs-preset-picker .bs-preset-pane-heading > strong { font-size:22px!important; font-weight:750!important; line-height:1.4!important; }
+.bs-preset-appearance-modal .bs-theme-header > strong { font-size:21px!important; font-weight:750!important; }
+@media(prefers-reduced-motion:reduce) { .bs-preset-fold-icon { transition:none; } }

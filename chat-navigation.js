@@ -14,12 +14,28 @@ const action = (text, callback) => {
 };
 const normalize = value => String(value ?? '').normalize('NFKC').toLocaleLowerCase();
 
+// Floor numbers use the original chat IDs and include both endpoints.
+export function chatSearchRange(length, start = '', end = '') {
+    const last=length-1;
+    if(last<0)return {start:0,end:-1};
+    const parse=(value,fallback,label)=>{
+        if(String(value).trim()==='')return fallback;
+        const number=Number(value);
+        if(!Number.isInteger(number)||number<0||number>last)throw new Error(`${label}请输入 0–${last} 之间的整数。`);
+        return number;
+    };
+    const first=parse(start,0,'起始楼层'),final=parse(end,last,'结束楼层');
+    if(first>final)throw new Error('起始楼层不能大于结束楼层。');
+    return {start:first,end:final};
+}
+
 // Search the loaded chat model, including older messages not mounted in #chat.
-export function searchChat(chat, query) {
+export function searchChat(chat, query, scope = {}) {
     const terms = normalize(query).trim().split(/\s+/u).filter(Boolean);
     if (!terms.length) return [];
+    const {start:first,end:last}=chatSearchRange(chat.length,scope.start??'',scope.end??'');
     const matches = [];
-    for (let floor = 0; floor < chat.length; floor++) {
+    for (let floor = first; floor <= last; floor++) {
         const message = chat[floor];
         const text = String(message?.mes ?? ''), haystack = normalize(text);
         if (!terms.every(term => haystack.includes(term))) continue;
@@ -33,7 +49,7 @@ export function searchChat(chat, query) {
 export function createChatNavigation({ context, settings }) {
     let destroyed = false, dialog = null, debounceTimer, retryTimer, registered = false;
     let installing = null, installed = false, qrApi = null, commandObject = null;
-    let launch, hint, pendingSet = null, retryCount = 0;
+    let launch, hint, pendingSet = null, retryCount = 0, savedSearchScope=null;
     const live = () => window.SillyTavern?.getContext?.() ?? context;
     const enabled = () => !destroyed && settings.chatNavigation !== false;
     const report = error => globalThis.toastr?.warning?.(error.message ?? String(error), LABEL);
@@ -173,13 +189,28 @@ export function createChatNavigation({ context, settings }) {
             } else {
                 const input = node('input', { className:'text_pole', type:'search', placeholder:'搜索当前聊天，多个词用空格分开', ariaLabel:'搜索聊天记录' });
                 const results = node('div', { className:'bs-chat-nav-results' });
-                panel.append(input, results);
+                const scope=node('div',{className:'bs-chat-nav-scope',ariaLabel:'搜索楼层范围'});
+                const scopeValues=savedSearchScope?.chat===snapshot.chat&&savedSearchScope.id===snapshot.id?savedSearchScope:{start:'',end:''};
+                const start=node('input',{className:'text_pole',type:'number',inputMode:'numeric',min:'0',step:'1',value:scopeValues.start,placeholder:'0',ariaLabel:'起始楼层'});
+                const end=node('input',{className:'text_pole',type:'number',inputMode:'numeric',min:'0',step:'1',value:scopeValues.end,placeholder:'最新',ariaLabel:'结束楼层'});
+                const startLabel=node('label'),endLabel=node('label');startLabel.append(node('span',{},'起始楼层'),start);endLabel.append(node('span',{},'结束楼层'),end);
+                const reset=action('全部楼层',()=>{start.value='';end.value='';clearTimeout(debounceTimer);saveScope();render();});
+                scope.append(startLabel,node('span',{className:'bs-chat-nav-scope-divider',ariaHidden:'true'},'–'),endLabel,reset);
+                panel.append(input,scope,results);
+                const saveScope=()=>{savedSearchScope={chat:snapshot.chat,id:snapshot.id,start:start.value,end:end.value};};
                 const render = () => {
                     const run = ++generation;
-                    const found = searchChat(snapshot.chat, input.value);
-                    let count = 0;
                     results.replaceChildren(); results.scrollTop = 0;
-                    status.textContent = input.value.trim() ? `找到 ${found.length} 条消息 · 点结果定位` : '输入关键词，搜索当前聊天的全部楼层。';
+                    start.max=end.max=String(snapshot.chat.length-1);
+                    let bounds;
+                    if(start.validity.badInput||end.validity.badInput){status.textContent='请输入有效的整数楼层。';scope.setAttribute('aria-invalid','true');return;}
+                    try {bounds=chatSearchRange(snapshot.chat.length,start.value,end.value);}
+                    catch(error){status.textContent=error.message;scope.setAttribute('aria-invalid','true');return;}
+                    scope.removeAttribute('aria-invalid');
+                    const found = searchChat(snapshot.chat,input.value,bounds);
+                    let count = 0;
+                    const label=`#${bounds.start}–#${bounds.end}`;
+                    status.textContent = input.value.trim() ? `${label} · 找到 ${found.length} 条消息` : `范围 ${label}，输入关键词开始查找。`;
                     const more = () => {
                         if (run !== generation || !popup.isConnected) return;
                         results.querySelector('.bs-chat-nav-more')?.remove();
@@ -198,7 +229,9 @@ export function createChatNavigation({ context, settings }) {
                     more();
                     if (input.value.trim() && !found.length) results.append(node('p', {}, '没有匹配的聊天记录'));
                 };
-                input.addEventListener('input', () => { clearTimeout(debounceTimer); generation++; debounceTimer = setTimeout(render, 180); });
+                const schedule=()=>{clearTimeout(debounceTimer);generation++;saveScope();debounceTimer=setTimeout(render,180);};
+                input.addEventListener('input',schedule);
+                for(const field of [start,end])field.addEventListener('input',schedule);
                 render(); input.focus();
             }
         };
@@ -214,11 +247,12 @@ export function createChatNavigation({ context, settings }) {
     }
     const changed = context.eventTypes?.CHAT_CHANGED ?? context.event_types?.CHAT_CHANGED;
     const ready = context.eventTypes?.APP_READY ?? context.event_types?.APP_READY;
-    if (changed) context.eventSource?.on?.(changed, close);
+    const chatChanged=()=>{savedSearchScope=null;close();};
+    if (changed) context.eventSource?.on?.(changed, chatChanged);
     if (ready) context.eventSource?.on?.(ready, refresh);
     function destroy() {
-        destroyed = true; clearTimeout(retryTimer); close();
-        if (changed) context.eventSource?.removeListener?.(changed, close);
+        destroyed = true; savedSearchScope=null;clearTimeout(retryTimer); close();
+        if (changed) context.eventSource?.removeListener?.(changed, chatChanged);
         if (ready) context.eventSource?.removeListener?.(ready, refresh);
         const set = ownedSet(qrApi);
         if (set && installed) qrApi.removeGlobalSet(set.name);

@@ -1,7 +1,7 @@
-import { createNativePromptSearch } from './prompt-search.js?v=1.12.0';
-import { createSwitchProfiles } from './switch-profiles.js?v=1.12.0';
-import { createPresetSliderGuard } from './preset-slider-guard.js?v=1.12.0';
-import { createPresetDefaults } from './preset-defaults.js?v=1.12.0';
+import { createNativePromptSearch } from './prompt-search.js?v=1.13.0';
+import { createSwitchProfiles } from './switch-profiles.js?v=1.13.0';
+import { createPresetSliderGuard } from './preset-slider-guard.js?v=1.13.0';
+import { createPresetDefaults } from './preset-defaults.js?v=1.13.0';
 const LIST = '[id$="prompt_manager_list"]';
 const norm = value => String(value ?? '').normalize('NFKC').toLocaleLowerCase();
 const termsFor = query => norm(query).trim().split(/\s+/u).filter(Boolean);
@@ -502,14 +502,33 @@ export function createPresetTools({ context, settings, onRefresh }) {
         let activeGroup=null;
         const footer = el('div', { className:'bs-preset-actions' });
         let mode='saved', items=[], selected=new Set(), drafts=new Map();
-        const groupOpen=new Map();
+        const groupOpen=new Map(),groupAnimations=new Map();
+        const stopGroupAnimations=()=>{for(const [section,entry] of groupAnimations){section.open=entry.opening;entry.animation.cancel();section.style.height='';section.style.overflow='';}groupAnimations.clear();};
+        const toggleGroup=(section,summary)=>{
+            const previous=groupAnimations.get(section),opening=previous?!previous.opening:!section.open;
+            if(!filter.value.trim())groupOpen.set(section.dataset.group,opening);
+            section.dataset.expanded=String(opening);summary.setAttribute('aria-expanded',String(opening));
+            const from=section.getBoundingClientRect().height;
+            previous?.animation.cancel();groupAnimations.delete(section);
+            section.style.height='';section.style.overflow='';
+            if(!section.animate||window.matchMedia?.('(prefers-reduced-motion: reduce)').matches){section.open=opening;return;}
+            section.open=true;
+            const to=opening?section.getBoundingClientRect().height:summary.getBoundingClientRect().height;
+            section.style.overflow='hidden';
+            const animation=section.animate([{height:`${from}px`},{height:`${to}px`}],{duration:220,easing:'cubic-bezier(.2,.7,.2,1)',fill:'both'});
+            const entry={animation,opening};groupAnimations.set(section,entry);
+            animation.finished.then(()=>{
+                if(groupAnimations.get(section)!==entry)return;
+                section.open=opening;section.style.height='';section.style.overflow='';groupAnimations.delete(section);animation.cancel();
+            }).catch(()=>{});
+        };
         const visible = () => items.filter(item => matches(`${item.name}\n${item.content ?? ''}`, termsFor(filter.value)));
         const ensureCatalog = () => {
             const current=manager.getAllPresets();
             if(current.length!==items.length || items.some(item=>!current.includes(item.name))) {load('saved');throw new Error('预设列表已变化，请重新勾选。');}
         };
         const render = () => {
-            list.replaceChildren();categories.replaceChildren();
+            stopGroupAnimations();list.replaceChildren();categories.replaceChildren();
             dialog.dataset.presetLayout=presetLayout();dialog.classList.toggle('bs-preset-editing',editing);total.textContent=String(items.length);total.hidden=editing||grouping;
             const sidebar=presetLayout()==='b'&&!editing&&!grouping;
             categories.hidden=!sidebar;current.hidden=editing||grouping;
@@ -538,10 +557,13 @@ export function createPresetTools({ context, settings, onRefresh }) {
                     const section=el('details',{className:'bs-preset-group'});
                     section.dataset.group=group.key;
                     section.open=!!filter.value.trim() || (groupOpen.get(group.key) ?? true);
-                    const summary=el('summary');
+                    section.dataset.expanded=String(section.open);
+                    const summary=el('summary');summary.setAttribute('aria-expanded',String(section.open));
+                    const arrow=el('span',{className:'bs-preset-fold-icon',ariaHidden:'true'});arrow.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m8 4 8 8-8 8"/></svg>';
+                    summary.append(arrow);summary.addEventListener('click',event=>{event.preventDefault();toggleGroup(section,summary);});
                     summary.append(el('span',{className:'bs-preset-group-title'},group.name),el('small',{className:'bs-preset-group-count'},String(members.length)));
                     section.append(summary);
-                    section.addEventListener('toggle',()=>{if(!filter.value.trim() && section.isConnected)groupOpen.set(group.key,section.open);});
+                    section.addEventListener('toggle',()=>{if(!section.isConnected||groupAnimations.has(section))return;section.dataset.expanded=String(section.open);summary.setAttribute('aria-expanded',String(section.open));if(!filter.value.trim())groupOpen.set(group.key,section.open);});
                     if(!members.length)section.append(el('p',{className:'bs-preset-group-empty'},'暂无预设，可在分组管理中添加'));
                     list.append(section);
                     for(const item of members)containers.set(item.id,section);
@@ -667,7 +689,7 @@ export function createPresetTools({ context, settings, onRefresh }) {
         footer.classList.add('bs-preset-picker-footer');
         dialog.append(header,pickerTools,groupControls,tabs,controls,names,status,library,footer,note,current);
         dialog.addEventListener('cancel',event=>{if(busy)event.preventDefault();});
-        dialog.addEventListener('close',()=>{dialog.remove();if(modal===dialog){modal=null;refreshPresetView=null;}});
+        dialog.addEventListener('close',()=>{stopGroupAnimations();dialog.remove();if(modal===dialog){modal=null;refreshPresetView=null;}});
         refreshPresetView=render;
         document.body.append(dialog);load('saved');dialog.showModal();
     }
