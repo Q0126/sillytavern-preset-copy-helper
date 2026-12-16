@@ -1,7 +1,7 @@
-import { createNativePromptSearch } from './prompt-search.js?v=1.11.1';
-import { createSwitchProfiles } from './switch-profiles.js?v=1.11.1';
-import { createPresetSliderGuard } from './preset-slider-guard.js?v=1.11.1';
-import { createPresetDefaults } from './preset-defaults.js?v=1.11.1';
+import { createNativePromptSearch } from './prompt-search.js?v=1.12.0';
+import { createSwitchProfiles } from './switch-profiles.js?v=1.12.0';
+import { createPresetSliderGuard } from './preset-slider-guard.js?v=1.12.0';
+import { createPresetDefaults } from './preset-defaults.js?v=1.12.0';
 const LIST = '[id$="prompt_manager_list"]';
 const norm = value => String(value ?? '').normalize('NFKC').toLocaleLowerCase();
 const termsFor = query => norm(query).trim().split(/\s+/u).filter(Boolean);
@@ -184,6 +184,7 @@ export function createPresetGrouping({ settings, onSave }) {
 
 export function createPresetTools({ context, settings, onRefresh }) {
     let openai, presetModule, destroyed = false, query = '', modal, busy = false;
+    let appearanceDialog=null, refreshPresetView=null;
     const bars = new Map();
     let nativeSelect=null,presetLaunch=null,switchHost=null,selectObserver=null;
     const pm = () => openai?.promptManager;
@@ -261,7 +262,10 @@ export function createPresetTools({ context, settings, onRefresh }) {
                 select.after(presetLaunch);
                 switchHost=el('div',{className:'bs-pc-switcher bs-preset-switcher'});
                 const anchor=select.parentElement===document.body ? presetLaunch : select.parentElement;
-                anchor.after(switchHost);switchProfiles.mount(switchHost);
+                anchor.after(switchHost);const roleHost=el('div',{className:'bs-preset-role-host'});
+                const appearance=button('预设外观',showAppearance);
+                appearance.classList.add('bs-preset-appearance-launch');appearance.setAttribute('aria-haspopup','dialog');
+                switchHost.append(roleHost,appearance);switchProfiles.mount(roleHost);
                 selectObserver=new MutationObserver(onRefresh);selectObserver.observe(select,{childList:true,subtree:true,characterData:true});
             }
         }
@@ -415,6 +419,30 @@ export function createPresetTools({ context, settings, onRefresh }) {
         }
         manager.render(false); onRefresh();
     }
+    const presetLayout = () => settings.presetAppearance === 'b' ? 'b' : 'a';
+    function showAppearance() {
+        if(destroyed)return;
+        if(appearanceDialog?.open){appearanceDialog.focus();return;}
+        const dialog=el('dialog',{className:'bs-theme-modal bs-preset-appearance-modal',ariaLabel:'预设外观'});
+        appearanceDialog=dialog;
+        const header=el('div',{className:'bs-theme-header'});header.append(el('strong',{},'预设外观'),button('关闭',()=>dialog.close()));
+        const note=el('p',{className:'bs-appearance-intro'},'选择预设列表的布局');
+        const options=el('div',{className:'bs-appearance-options'}),status=el('p',{className:'bs-appearance-status',role:'status'});
+        for(const [value,name,description] of [['a','A · 紧凑清单','分组折叠，预设紧凑排列'],['b','B · 侧栏分类','左侧选分组，右侧看预设']]) {
+            const choice=button('',()=>{
+                settings.presetAppearance=value;context.saveSettingsDebounced?.();
+                for(const row of options.children)row.setAttribute('aria-pressed',String(row.dataset.layout===value));
+                status.textContent=`已使用${name}`;refreshPresetView?.();
+            });
+            choice.className='bs-appearance-choice';choice.dataset.layout=value;choice.setAttribute('aria-pressed',String(presetLayout()===value));
+            const mini=el('span',{className:`bs-appearance-mini bs-appearance-mini-${value}`,ariaHidden:'true'});
+            mini.innerHTML=value==='a'?'<i></i><b></b><b></b><i></i><b></b>':'<i></i><span><b></b><b></b><b></b></span>';
+            choice.append(mini,el('strong',{},name),el('small',{},description));options.append(choice);
+        }
+        dialog.append(header,note,options,status);
+        dialog.addEventListener('close',()=>{dialog.remove();if(appearanceDialog===dialog)appearanceDialog=null;});
+        document.body.append(dialog);dialog.showModal();
+    }
     async function showManager() {
         await ready;
         if (destroyed || modal?.open) return;
@@ -424,17 +452,18 @@ export function createPresetTools({ context, settings, onRefresh }) {
         const dialog = el('dialog', { className:'bs-theme-modal bs-preset-modal bs-preset-picker' }); modal=dialog;
         const header = el('div', { className:'bs-theme-header' });
         const close = button('关闭', () => { if (!busy) dialog.close(); });
-        const heading=el('div',{className:'bs-preset-heading'});heading.append(el('strong',{},'预设'),el('small',{},'选择要使用的预设'));
+        const heading=el('div',{className:'bs-preset-heading'}),titleLine=el('div',{className:'bs-preset-title-line'}),total=el('small',{className:'bs-preset-total'});titleLine.append(el('strong',{},'预设'),total);heading.append(titleLine,el('small',{},'选择要使用的预设'));
         header.append(heading,close);
         const tabs = el('div', { className:'bs-preset-actions' });
         const filter = el('input', { className:'text_pole', type:'search', placeholder:'搜索预设名称' });filter.setAttribute('aria-label','搜索预设');
         const pickerTools=el('div',{className:'bs-preset-picker-tools'});
         let editing=false, grouping=false;
-        const batchButton=button('批量管理',()=>{editing=!editing;grouping=false;load('saved');});
-        const groupButton=button('分组管理',()=>{grouping=!grouping;editing=false;load('saved');});
+        const batchButton=button('批量管理',()=>{editing=!editing;grouping=false;manage.open=false;load('saved');});
+        const groupButton=button('分组管理',()=>{grouping=!grouping;editing=false;manage.open=false;load('saved');});
         pickerTools.append(filter);
         const pickerModes=el('div',{className:'bs-preset-picker-modes'});
-        pickerModes.append(groupButton,batchButton);pickerTools.append(pickerModes);
+        pickerModes.append(groupButton,batchButton);
+        const manage=el('details',{className:'bs-preset-manager-menu'});manage.append(el('summary',{},'管理'),pickerModes);header.insertBefore(manage,close);
         const groupControls=el('div',{className:'bs-preset-group-controls'});
         const newGroupForm=el('form',{className:'bs-preset-group-create'});
         const newGroupName=el('input',{className:'text_pole',placeholder:'新分组名称',maxLength:80,ariaLabel:'新分组名称'});
@@ -466,7 +495,11 @@ export function createPresetTools({ context, settings, onRefresh }) {
         const suffix = el('input', { className:'text_pole', placeholder:'统一后缀', 'ariaLabel':'统一后缀' });
         const names = el('div', { className:'bs-preset-actions' });
         const status = el('div', { className:'bs-theme-status', role:'status' });
-        const list = el('div', { className:'bs-theme-scroll' });
+        const list = el('div', { className:'bs-theme-scroll bs-preset-list' });
+        const library=el('div',{className:'bs-preset-library'});
+        const categories=el('nav',{className:'bs-preset-categories',ariaLabel:'预设分组'});library.append(categories,list);
+        const current=el('div',{className:'bs-preset-current'});current.append(el('span',{},'当前使用'),el('strong',{},currentPresetName()));
+        let activeGroup=null;
         const footer = el('div', { className:'bs-preset-actions' });
         let mode='saved', items=[], selected=new Set(), drafts=new Map();
         const groupOpen=new Map();
@@ -476,20 +509,37 @@ export function createPresetTools({ context, settings, onRefresh }) {
             if(current.length!==items.length || items.some(item=>!current.includes(item.name))) {load('saved');throw new Error('预设列表已变化，请重新勾选。');}
         };
         const render = () => {
-            list.replaceChildren();
-            const shown=visible();
+            list.replaceChildren();categories.replaceChildren();
+            dialog.dataset.presetLayout=presetLayout();dialog.classList.toggle('bs-preset-editing',editing);total.textContent=String(items.length);total.hidden=editing||grouping;
+            const sidebar=presetLayout()==='b'&&!editing&&!grouping;
+            categories.hidden=!sidebar;current.hidden=editing||grouping;
+            const allGroups=presetGrouping.list(items),shown=visible();
             const containers=new Map();
-            if(!editing) {
+            let displayed=shown;
+            if(sidebar) {
+                if(!allGroups.some(group=>group.key===activeGroup))activeGroup=allGroups.find(group=>group.items.some(item=>item.name===currentPresetName()))?.key??allGroups[0]?.key;
+                for(const group of allGroups) {
+                    const count=group.items.filter(item=>shown.some(row=>row.id===item.id)).length;
+                    if(!count&&filter.value.trim())continue;
+                    const category=button('',()=>{activeGroup=group.key;filter.value='';render();});
+                    category.className='bs-preset-category';category.dataset.group=group.key;category.setAttribute('aria-pressed',String(!filter.value.trim()&&group.key===activeGroup));
+                    category.append(el('span',{},group.name),el('small',{},`${count} 份`));categories.append(category);
+                }
+                const chosen=allGroups.find(group=>group.key===activeGroup);
+                displayed=filter.value.trim()?shown:shown.filter(item=>chosen?.items.some(row=>row.id===item.id));
+                const pane=el('div',{className:'bs-preset-pane-heading'});pane.append(el('strong',{},filter.value.trim()?'搜索结果':chosen?.name??'预设'),el('small',{},`${displayed.length} 份`));list.append(pane);
+                for(const item of displayed)containers.set(item.id,list);
+                if(!displayed.length)list.append(el('p',{className:'bs-preset-group-empty'},filter.value.trim()?'没有匹配的预设':'这个分组还没有预设'));
+            } else if(!editing) {
                 const shownIds=new Set(shown.map(item=>item.id));
-                for(const group of presetGrouping.list(items)) {
+                for(const group of allGroups) {
                     const members=group.items.filter(item=>shownIds.has(item.id));
                     if(!members.length && (filter.value.trim() || !group.custom))continue;
                     const section=el('details',{className:'bs-preset-group'});
                     section.dataset.group=group.key;
                     section.open=!!filter.value.trim() || (groupOpen.get(group.key) ?? true);
                     const summary=el('summary');
-                    const icon=el('span',{className:'bs-preset-group-icon'});icon.setAttribute('aria-hidden','true');icon.innerHTML='<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2.5 6V4h5l2 2h8v10h-15V6h5l2 2h8"/></svg>';
-                    summary.append(icon,el('span',{className:'bs-preset-group-title'},group.name),el('small',{className:'bs-preset-group-kind'},group.custom?'自定义':'分组'),el('small',{className:'bs-preset-group-count'},`${members.length} 份`));
+                    summary.append(el('span',{className:'bs-preset-group-title'},group.name),el('small',{className:'bs-preset-group-count'},String(members.length)));
                     section.append(summary);
                     section.addEventListener('toggle',()=>{if(!filter.value.trim() && section.isConnected)groupOpen.set(group.key,section.open);});
                     if(!members.length)section.append(el('p',{className:'bs-preset-group-empty'},'暂无预设，可在分组管理中添加'));
@@ -497,7 +547,7 @@ export function createPresetTools({ context, settings, onRefresh }) {
                     for(const item of members)containers.set(item.id,section);
                 }
             }
-            for (const item of shown) {
+            for (const item of displayed) {
                 if(grouping) {
                     const row=el('label',{className:'bs-preset-group-member'});
                     const check=el('input',{type:'checkbox',checked:selected.has(item.id)});check.setAttribute('aria-label',`分组选择 ${item.name}`);
@@ -516,13 +566,17 @@ export function createPresetTools({ context, settings, onRefresh }) {
                             else if(window.jQuery)window.jQuery(nativeSelect).val(nativeOption.value).trigger('change');
                             else {nativeSelect.value=nativeOption.value;nativeSelect.dispatchEvent(new Event('change',{bubbles:true}));}
                             dialog.close();
-                        }catch(error){status.textContent=error.message;}
+                        }catch(error){status.hidden=false;status.textContent=error.message;}
                         finally{setBusy(false);onRefresh();}
                     });
                     option.className='bs-preset-option';
                     const active=currentPresetName()===item.name;
-                    option.setAttribute('aria-pressed',String(active));
-                    option.append(el('span',{className:'bs-preset-option-name'},item.name),el('small',{className:'bs-preset-option-state'},active?'当前使用':'选择'));
+                    option.setAttribute('aria-pressed',String(active));option.setAttribute('aria-label',`使用预设 ${item.name}`);option.title=item.name;
+                    const displayName=item.name.replace(/^(?:\[[^\]]+\]|【[^】]+】)\s*/u,'')||item.name;
+                    const label=el('span',{className:'bs-preset-option-label'});label.append(el('span',{className:'bs-preset-option-name'},displayName));
+                    if(sidebar&&filter.value.trim())label.append(el('small',{className:'bs-preset-result-group'},allGroups.find(group=>group.items.some(row=>row.id===item.id))?.name??''));
+                    const indicator=el('small',{className:'bs-preset-option-state'},active?'✓':'›');indicator.setAttribute('aria-hidden','true');
+                    option.append(label,indicator);
                     containers.get(item.id).append(option);continue;
                 }
                 const row = el('div', { className:'bs-preset-row' });
@@ -547,10 +601,12 @@ export function createPresetTools({ context, settings, onRefresh }) {
             }
             updateCount();
         };
-        const updateCount = () => { if(grouping){status.textContent=`已选 ${selected.size} / ${items.length} 份预设`;return;} if(!editing){status.textContent=`${visible().length} / ${items.length} 份预设`;return;} status.textContent=`${mode==='saved'?'整份 Chat Completion 预设':'当前预设条目'} · 已选 ${selected.size} / ${items.length} 项`; };
+        const updateCount = () => { status.hidden=!(editing||grouping);if(grouping){status.textContent=`已选 ${selected.size} / ${items.length} 份预设`;return;} if(!editing){status.textContent=`${visible().length} / ${items.length} 份预设`;return;} status.textContent=`${mode==='saved'?'整份 Chat Completion 预设':'当前预设条目'} · 已选 ${selected.size} / ${items.length} 项`; };
         const load = nextMode => {
             mode=nextMode; selected.clear(); drafts.clear(); filter.value='';
-            groupControls.hidden=!grouping;
+            groupControls.hidden=!grouping;manage.hidden=editing||grouping;
+            if(grouping)header.insertBefore(groupButton,close);else pickerModes.prepend(groupButton);
+            if(editing)header.insertBefore(batchButton,close);else pickerModes.append(batchButton);
             groupButton.textContent=grouping?'完成分组':'分组管理';batchButton.textContent=editing?'完成管理':'批量管理';
             groupButton.setAttribute('aria-pressed',String(grouping));batchButton.setAttribute('aria-pressed',String(editing));
             dialog.classList.toggle('bs-preset-grouping',grouping);
@@ -609,13 +665,14 @@ export function createPresetTools({ context, settings, onRefresh }) {
         const note=el('div',{className:'bs-theme-note'});
         filter.addEventListener('input',render);
         footer.classList.add('bs-preset-picker-footer');
-        dialog.append(header,pickerTools,groupControls,tabs,controls,names,status,list,footer,note);
+        dialog.append(header,pickerTools,groupControls,tabs,controls,names,status,library,footer,note,current);
         dialog.addEventListener('cancel',event=>{if(busy)event.preventDefault();});
-        dialog.addEventListener('close',()=>{dialog.remove();if(modal===dialog)modal=null;});
+        dialog.addEventListener('close',()=>{dialog.remove();if(modal===dialog){modal=null;refreshPresetView=null;}});
+        refreshPresetView=render;
         document.body.append(dialog);load('saved');dialog.showModal();
     }
     function destroy() {
-        destroyed=true;nativeSearch.destroy();switchProfiles.destroy();sliders.destroy();
+        destroyed=true;appearanceDialog?.close();appearanceDialog?.remove();appearanceDialog=null;refreshPresetView=null;nativeSearch.destroy();switchProfiles.destroy();sliders.destroy();
         for(const [type,handler] of defaultSubscriptions)context.eventSource?.removeListener?.(type,handler);
         if(beforePresetEvent)context.eventSource?.removeListener?.(beforePresetEvent,clearPresetSearch);
         selectObserver?.disconnect();nativeSelect?.classList.remove('bs-preset-native-hidden');presetLaunch?.remove();switchHost?.remove();document.removeEventListener('change',onNativeChange);jqueryDocument?.off('change.bsPcPresetTools','#settings_preset_openai',onNativeChange);

@@ -28,12 +28,12 @@ const settle=async()=>{await tick();await tick();};
     const settings={search:true,switchProfiles:[{id:'A',presetName:'Preset A',name:'A-only role',states:structuredClone(statesA)},{id:'B',presetName:'Preset B',name:'B-only role',states:structuredClone(statesB)}]};
     let tool;tool=w.createTool({context:{saveSettingsDebounced(){}},settings,onRefresh:()=>tool?.refresh()});await settle();
     const names=()=>[...d.querySelectorAll('.bs-switch-name')].map(node=>node.textContent);
-    const schemeButton=()=>d.querySelector('.bs-preset-switcher > button');
+    const schemeButton=()=>d.querySelector('.bs-preset-role-host > button');
     const open=async()=>{schemeButton().click();await settle();};
     const close=()=>[...d.querySelectorAll('.bs-switch-modal .bs-theme-header button')].find(node=>node.textContent==='关闭').click();
     const roleButton=()=>d.querySelector('.bs-switch-choose');
     const choose=value=>{const select=d.querySelector('select');select.value=value;delegate({target:select});};
-    assert.equal(d.querySelector('.bs-preset-switcher').textContent,'角色方案');await open();assert.deepEqual(names(),['A-only role']);const staleA=roleButton();
+    assert.equal(d.querySelector('.bs-preset-role-host').textContent,'角色方案');await open();assert.deepEqual(names(),['A-only role']);const staleA=roleButton();
     // jQuery synthetic change: deliberately do NOT dispatch a native DOM event.
     choose('1');assert.equal(d.querySelector('.bs-switch-modal'),null);assert.equal(presetManager.getSelectedPresetName(),'Preset A');
     staleA.click();await settle();assert.equal(writes,0);await open();assert.deepEqual(names(),['B-only role']);close();assert.equal(settings.switchProfiles.length,2);
@@ -44,7 +44,7 @@ const settle=async()=>{await tick();await tick();};
     // identical identifiers here, so identifier overlap cannot hide a bad write.
     let finishB;pending=new Promise(resolve=>{finishB=resolve;});choose('1');roleButton().click();await settle();assert.equal(writes,0);assert.deepEqual(orderA,statesA);
     const orderB=structuredClone(statesA);model.prompt_order=[{character_id:100001,order:orderB}];model.preset_settings_openai='Preset B';finishB();await settle();assert.deepEqual(orderB,statesB);assert.deepEqual(orderA,statesA);assert.equal(writes,1);assert.equal(d.querySelector('.bs-switch-modal'),null);
-    choose('0');assert.equal(d.querySelector('.bs-preset-switcher').textContent,'角色方案');
+    choose('0');assert.equal(d.querySelector('.bs-preset-role-host').textContent,'角色方案');
     // Switching presets closes a scheme editor instead of leaving A's list on B.
     await open();assert.ok(d.querySelector('.bs-switch-modal'));choose('1');assert.equal(d.querySelector('.bs-switch-modal'),null);await open();assert.deepEqual(names(),['B-only role']);close();assert.equal(settings.switchProfiles.length,2);
     // Cancelling an in-flight A apply by selecting B cannot write into B.

@@ -179,14 +179,17 @@ export function createChatNavigation({ context, settings }) {
                     const found = searchChat(snapshot.chat, input.value);
                     let count = 0;
                     results.replaceChildren(); results.scrollTop = 0;
-                    status.textContent = input.value.trim() ? `找到 ${found.length} 条消息` : '输入关键词，搜索当前聊天的全部楼层。';
+                    status.textContent = input.value.trim() ? `找到 ${found.length} 条消息 · 点结果定位` : '输入关键词，搜索当前聊天的全部楼层。';
                     const more = () => {
                         if (run !== generation || !popup.isConnected) return;
                         results.querySelector('.bs-chat-nav-more')?.remove();
                         for (const result of found.slice(count, count + 50)) {
                             const row = action('', () => navigate(result.floor));
                             row.className = 'bs-chat-nav-result';
-                            row.append(node('strong', {}, `#${result.floor} · ${result.name}`), node('span', {}, result.snippet));
+                            row.setAttribute('aria-label',`定位到第 ${result.floor} 楼 · ${result.name}`);
+                            const meta=node('span',{className:'bs-chat-nav-result-meta'});
+                            meta.append(node('span',{className:'bs-chat-nav-floor'},`#${result.floor}`),node('strong',{className:'bs-chat-nav-speaker'},result.name),node('small',{className:'bs-chat-nav-locate'},'定位'));
+                            row.append(meta,node('span',{className:'bs-chat-nav-snippet'},result.snippet.replace(/\s+/gu,' ').trim()));
                             results.append(row);
                         }
                         count += 50;

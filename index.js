@@ -1,10 +1,10 @@
-import { createChatNavigation } from './chat-navigation.js?v=1.11.1';
-import { createThemeGallery } from './theme-gallery.js?v=1.11.1';
-import { createPresetTools } from './preset-tools.js?v=1.11.1';
-import { createWorldbookTools } from './worldbook-tools.js?v=1.11.1';
+import { createChatNavigation } from './chat-navigation.js?v=1.12.0';
+import { createThemeGallery } from './theme-gallery.js?v=1.12.0';
+import { createPresetTools } from './preset-tools.js?v=1.12.0';
+import { createWorldbookTools } from './worldbook-tools.js?v=1.12.0';
 // SillyTavern UI extension. Data changes require explicit management actions.
 const KEY = 'baishui_preset_copy';
-const VERSION = '1.11.1';
+const VERSION = '1.12.0';
 const defaults = { search: true, protect: true, themeGallery: true, worldBooks: true, chatNavigation: true };
 const LIST = '[id$="prompt_manager_list"]';
 const BODY = '#chat .mes .mes_text';
