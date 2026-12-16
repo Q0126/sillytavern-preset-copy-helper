@@ -117,10 +117,20 @@ export function createChatNavigation({ context, settings }) {
             if (enabled() && !installed && !retryTimer && retryCount++ < 30) retryTimer = setTimeout(() => { retryTimer = null; refresh(); }, 1000);
         });
     }
-    async function jump(floor, snapshot) {
+    async function jump(floor, snapshot, bottom = false) {
         const current = live();
         if (!enabled() || current.chat !== snapshot.chat || current.getCurrentChatId?.() !== snapshot.id) throw new Error('聊天已切换，请重新打开聊天导航。');
         if (!Number.isInteger(floor) || floor < 0 || floor >= current.chat.length) throw new Error('请输入范围内的整数楼层。');
+        if (bottom) {
+            const container = document.getElementById('chat');
+            if (!container) throw new Error('聊天区域尚未就绪，请稍后重试。');
+            // chat-jump aligns the last message's first line. A manual bottom
+            // action must reach its end, even with automatic scrolling disabled.
+            const behavior = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth';
+            if (typeof container.scrollTo === 'function') container.scrollTo({ top:container.scrollHeight, behavior });
+            else container.scrollTop = container.scrollHeight;
+            return;
+        }
         if (typeof current.executeSlashCommandsWithOptions !== 'function') throw new Error('当前酒馆缺少楼层跳转接口，请更新酒馆。');
         if (current.SlashCommandParser?.commands && !current.SlashCommandParser.commands['chat-jump']) throw new Error('当前酒馆不支持 /chat-jump，请更新酒馆后使用跳转。');
         // Native chat-jump loads missing older messages before scrolling/highlighting.
@@ -143,11 +153,11 @@ export function createChatNavigation({ context, settings }) {
         const range = () => `楼层从 0 开始，当前范围 0–${snapshot.chat.length - 1}`;
         status.textContent = range();
         let pending = false, generation = 0;
-        const navigate = async floor => {
+        const navigate = async (floor, bottom = false) => {
             if (pending) return;
             pending = true; status.textContent = '正在定位楼层…';
             popup.querySelectorAll('button,input').forEach(el => { el.disabled = true; });
-            try { await jump(floor, snapshot); if (dialog === popup) popup.close(); }
+            try { await jump(floor, snapshot, bottom); if (dialog === popup) popup.close(); }
             catch (error) { if (popup.isConnected) status.textContent = error.message; }
             finally { pending = false; popup.querySelectorAll('button,input').forEach(el => { el.disabled = false; }); }
         };
@@ -193,7 +203,7 @@ export function createChatNavigation({ context, settings }) {
         for (const [mode, text] of [['jump','跳转指定楼层'], ['search','搜索聊天记录']]) {
             const button = action(text, () => selectMode(mode, button)); button.setAttribute('aria-pressed','false'); menu.append(button);
         }
-        menu.append(action('一键回底', () => navigate(snapshot.chat.length - 1)));
+        menu.append(action('一键回底', () => navigate(snapshot.chat.length - 1, true)));
         popup.append(header, menu, status, panel);
         popup.addEventListener('cancel', event => { if (pending) event.preventDefault(); });
         popup.addEventListener('close', () => { generation++; clearTimeout(debounceTimer); popup.remove(); if (dialog === popup) dialog = null; });

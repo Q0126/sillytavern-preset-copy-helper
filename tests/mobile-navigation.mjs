@@ -16,8 +16,8 @@ await page.route('https://st.test/**',async route=>{
  if(url.pathname==='/scripts/preset-manager.js')return route.fulfill({contentType:'application/javascript',body:'export const getPresetManager=()=>window.fixture.manager;'});
  if(url.pathname.startsWith('/scripts/extensions/third-party/bs/')){const name=url.pathname.split('/').at(-1);return route.fulfill({contentType:name.endsWith('.css')?'text/css':'application/javascript',body:fs.readFileSync(`${root}/${name}`,'utf8')});}
  return route.fulfill({contentType:'text/html',body:`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/scripts/extensions/third-party/bs/style.css"><style>body{margin:0;font:16px sans-serif;background:#eee;--SmartThemeBlurTintColor:#fff;--SmartThemeBodyColor:#222;--SmartThemeChatTintColor:#fafafa;--SmartThemeBorderColor:#aaa5;--SmartThemeQuoteColor:#675ad0}#chat{height:50vh;overflow:auto}.mes{padding:20px}.menu_button{border-radius:8px}button{cursor:pointer}#bs-pc-settings-content{padding:10px}</style></head><body><div id="preset-row"><select id="settings_preset_openai"></select></div><div id="bs-pc-settings-content"></div><div id="chat"></div><script type="module">
- import {createPresetTools} from '/scripts/extensions/third-party/bs/preset-tools.js?v=1.10.0';
- import {createChatNavigation} from '/scripts/extensions/third-party/bs/chat-navigation.js?v=1.10.0';
+ import {createPresetTools} from '/scripts/extensions/third-party/bs/preset-tools.js?v=1.10.1';
+ import {createChatNavigation} from '/scripts/extensions/third-party/bs/chat-navigation.js?v=1.10.1';
  const names=['Default','v1.0','哥哥','小冰块❄️3.86正式版','我爱你,宝宝','我爱你宝宝','打工喵 特别版v_1.3','爱神-Gemini v1.3','爱神-Gemini v1.4','【Puppy】小狗之神-4ac-冬日微醺-重制版v2.4','【Puppy】另一个预设'];
  const select=document.querySelector('select');names.forEach((name,i)=>select.add(new Option(name,String(i))));
  const model={prompts:[],prompt_order:[],preset_settings_openai:'Default'};
@@ -46,4 +46,12 @@ for(const size of [{width:390,height:844},{width:360,height:640},{width:360,heig
  assert.ok(geometry.x>=0&&geometry.y>=0&&geometry.right<=size.width&&geometry.bottom<=size.height,JSON.stringify({size,geometry}));assert.ok(geometry.scroll<=geometry.client+1,JSON.stringify(geometry));assert.ok(geometry.overflow&&geometry.results>40,JSON.stringify(geometry));
  console.log('PASS mobile layout',size,geometry);
 }
+// A last reply taller than the viewport must reach its end, not its first line.
+await page.setViewportSize({width:390,height:844});
+await page.getByRole('button',{name:'关闭',exact:true}).click();
+await page.evaluate(()=>{const host=document.querySelector('#chat');host.replaceChildren();for(const height of [160,1500]){const message=document.createElement('div');message.className='mes';message.style.height=height+'px';message.textContent='long message';host.append(message);}host.scrollTop=0;window.nav.open();});
+await page.getByRole('button',{name:'一键回底',exact:true}).click();
+await page.locator('.bs-chat-nav-modal').waitFor({state:'detached'});
+await page.waitForFunction(()=>{const host=document.querySelector('#chat');return Math.abs(host.scrollTop+host.clientHeight-host.scrollHeight)<2;});
+console.log('PASS: manual bottom reaches the end of a long final reply.');
 assert.deepEqual(errors,[]);await page.evaluate(()=>{window.nav.destroy();window.tools.destroy();});await browser.close();

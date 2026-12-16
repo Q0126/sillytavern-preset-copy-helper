@@ -14,6 +14,9 @@ async function main(){
     w.eval(source.replaceAll('export function ','function ')+'\nwindow.api={createChatNavigation,searchChat};');
     const chat=Array.from({length:120},(_,i)=>({mes:`needle shared ${i} <img src=x onerror=bad()>`,name:i%2?'Character':'User',is_user:!(i%2)}));
     chat[2].mes='FULLWIDTH ＡＢＣ 中文旧消息';
+    const chatBox=d.querySelector('#chat'),scrolls=[];
+    Object.defineProperties(chatBox,{scrollHeight:{value:1600},clientHeight:{value:200}});
+    chatBox.scrollTo=options=>{scrolls.push(options);chatBox.scrollTop=Math.min(options.top,1400);};
     const original=JSON.stringify(chat),commands={'chat-jump':{}},events=new Map(),jumps=[];
     let chatId='chat-A',saves=0;
     const context={chat,getCurrentChatId:()=>chatId,saveSettingsDebounced:()=>{saves++;},SlashCommandParser:{commands,addCommandObject(command){assert.equal(commands[command.name],undefined);commands[command.name]=command;}},SlashCommand:{fromProps:props=>props},eventTypes:{CHAT_CHANGED:'chat',APP_READY:'ready'},eventSource:{on(type,fn){events.set(type,fn);},removeListener(type,fn){assert.equal(events.get(type),fn);events.delete(type);}},async executeSlashCommandsWithOptions(command){jumps.push(command);return {};}};
@@ -30,14 +33,19 @@ async function main(){
     const popup=()=>d.querySelector('.bs-chat-nav-modal');
     await commands['bs-chat-nav'].callback();assert.ok(popup());assert.equal(d.querySelector('.bs-chat-nav-menu').children.length,4);assert.match(popup().textContent,/0–119/);
     click('一键回顶');await settle();assert.equal(jumps.at(-1),'/chat-jump 0');assert.equal(popup(),null);
-    tool.open();click('一键回底');await settle();assert.equal(jumps.at(-1),'/chat-jump 119');
+    tool.open();const beforeBottom=jumps.length;click('一键回底');await settle();assert.equal(jumps.length,beforeBottom);assert.equal(chatBox.scrollTop,1400);assert.equal(scrolls.at(-1).top,1600);assert.equal(popup(),null);
     tool.open();click('跳转指定楼层');const input=d.querySelector('[type=number]'),form=input.form;input.value='2';form.dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));await settle();assert.equal(jumps.at(-1),'/chat-jump 2');
     tool.open();click('跳转指定楼层');const invalid=d.querySelector('[type=number]');const before=jumps.length;for(const value of ['','-1','120','1.5']){invalid.value=value;invalid.form.dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));}await settle();assert.equal(jumps.length,before);
     click('搜索聊天记录');const search=d.querySelector('[type=search]');search.value='needle';search.dispatchEvent(new w.Event('input'));await new Promise(resolve=>setTimeout(resolve,200));assert.equal(d.querySelectorAll('.bs-chat-nav-result').length,50);assert.match(d.querySelector('[role=status]').textContent,/119/);assert.equal(d.querySelector('.bs-chat-nav-results img'),null);click('显示更多结果');assert.equal(d.querySelectorAll('.bs-chat-nav-result').length,100);
     search.value='abc 中文';search.dispatchEvent(new w.Event('input'));await new Promise(resolve=>setTimeout(resolve,200));assert.equal(d.querySelectorAll('.bs-chat-nav-result').length,1);assert.match(d.querySelector('.bs-chat-nav-result').textContent,/#2/);d.querySelector('.bs-chat-nav-result').click();await settle();assert.equal(jumps.at(-1),'/chat-jump 2');assert.equal(popup(),null);
     assert.equal(d.querySelector('[mesid="2"]'),null,'search/jump uses host, never fabricates old DOM');
     tool.open();chatId='chat-B';click('一键回顶');await settle();assert.match(d.querySelector('[role=status]').textContent,/聊天已切换/);assert.ok(popup());events.get('chat')();assert.equal(popup(),null);
-    tool.open();delete commands['chat-jump'];click('一键回顶');await settle();assert.match(d.querySelector('[role=status]').textContent,/不支持/);click('关闭');commands['chat-jump']={};
+    tool.open();const staleScrolls=scrolls.length;chatId='chat-C';click('一键回底');await settle();assert.match(d.querySelector('[role=status]').textContent,/聊天已切换/);assert.equal(scrolls.length,staleScrolls);click('关闭');
+    tool.open();delete commands['chat-jump'];click('一键回顶');await settle();assert.match(d.querySelector('[role=status]').textContent,/不支持/);click('关闭');
+    // Explicit manual bottom works even when auto-scroll/native chat-jump is unavailable.
+    w.matchMedia=()=>({matches:true});tool.open();click('一键回底');await settle();assert.equal(scrolls.at(-1).behavior,'instant');assert.equal(popup(),null);
+    delete chatBox.scrollTo;chatBox.scrollTop=0;tool.open();click('一键回底');await settle();assert.equal(chatBox.scrollTop,1600);
+    commands['chat-jump']={};
     settings.chatNavigation=false;tool.refresh();assert.equal(active.size,0);tool.open();assert.equal(popup(),null);settings.chatNavigation=true;tool.refresh();await settle();assert.equal(active.size,1);assert.equal(creates,1);
     tool.open();click('搜索聊天记录');d.querySelector('[type=search]').dispatchEvent(new w.Event('input'));tool.destroy();await new Promise(resolve=>setTimeout(resolve,200));assert.equal(popup(),null);assert.equal(events.size,0);assert.equal(commands['bs-chat-nav'],undefined);assert.equal(active.size,0);assert.equal(d.querySelector('.bs-chat-nav-settings'),null);
     const again=w.api.createChatNavigation({context,settings});again.refresh();await settle();assert.equal(creates,1);assert.equal(active.size,1);again.destroy();
