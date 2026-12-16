@@ -26,4 +26,16 @@ const uuid=w.crypto.randomUUID;w.crypto.randomUUID=undefined;const fallback=mode
 const writeCount=saves;assert.throws(()=>model.move(['missing'],newCustom,items));assert.throws(()=>model.move([],newCustom,items));assert.throws(()=>model.move(['Default'],'missing',items));assert.throws(()=>model.remove('__ungrouped__',items));assert.equal(saves,writeCount);
 const all=model.list(extra).flatMap(group=>Array.from(group.items,i=>i.name));assert.equal(all.length,extra.length);assert.equal(new Set(all).size,extra.length);assert.equal(JSON.stringify(items),before);
 const malformed=w.makeGrouping({settings:{presetGrouping:{groups:[null,{}, {key:'wrong',name:'Bad'}],assignments:[{},null],removedAuto:null}},onSave(){}});assert.equal(malformed.list(items).flatMap(g=>Array.from(g.items)).length,items.length);
+// Importing the same prefix after a custom group exists must not create a
+// second identically named folder. Explicit "ungrouped" placement stays put.
+const collisionSettings={},collision=w.makeGrouping({settings:collisionSettings,onSave(){}});
+const simple=[{id:'plain',name:'Plain',content:'keep'},{id:'kept',name:'Kept'}];
+const family=collision.create('Family',simple);collision.move(['Plain'],family,simple);collision.move(['Kept'],'__ungrouped__',simple);
+collision.renamePreset('Kept','[Family]Kept');
+const imported=[...simple.map(item=>item.name==='Kept'?{...item,name:'[Family]Kept'}:item),{id:'one',name:'[Family]One'},{id:'two',name:'【family】Two'}];
+const noWrites=JSON.stringify(collisionSettings);
+let folders=collision.list(imported);assert.equal(folders.filter(g=>g.name.toLowerCase()==='family').length,1);assert.deepEqual(names(folders.find(g=>g.key===family)),['Plain','[Family]One','【family】Two']);assert.equal(JSON.stringify(collisionSettings),noWrites);
+const reloaded=w.makeGrouping({settings:JSON.parse(JSON.stringify(collisionSettings)),onSave(){}});assert.deepEqual(names(reloaded.list(imported).find(g=>g.key===family)),['Plain','[Family]One','【family】Two']);
+collision.remove(family,imported);folders=collision.list(imported);assert.equal(folders.filter(g=>g.name.toLowerCase()==='family').length,0);assert.deepEqual(names(folders.find(g=>g.key==='__ungrouped__')),imported.map(i=>i.name));assert.equal(collision.list([...imported,{name:'[Family]Later'}]).some(g=>g.key==='family'),false);
+const legacy=w.makeGrouping({settings:{presetGrouping:{groups:[{key:'custom:family',name:'Family'}],assignments:[{presetName:'Plain',groupKey:'family',groupName:'Family'}]}},onSave(){}});assert.deepEqual(names(legacy.list(simple).find(g=>g.key==='custom:family')),['Plain']);
 dom.window.close();console.log('PASS: custom/automatic groups, validated names, manual placement, serialization, rename/delete migration, empty groups, removal to ungrouped, hidden prefixes, stale targets, no duplicates and unchanged preset files.');

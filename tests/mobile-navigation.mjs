@@ -16,17 +16,18 @@ await page.route('https://st.test/**',async route=>{
  if(url.pathname==='/scripts/preset-manager.js')return route.fulfill({contentType:'application/javascript',body:'export const getPresetManager=()=>window.fixture.manager;'});
  if(url.pathname.startsWith('/scripts/extensions/third-party/bs/')){const name=url.pathname.split('/').at(-1);return route.fulfill({contentType:name.endsWith('.css')?'text/css':'application/javascript',body:fs.readFileSync(`${root}/${name}`,'utf8')});}
  return route.fulfill({contentType:'text/html',body:`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/scripts/extensions/third-party/bs/style.css"><style>body{margin:0;font:16px sans-serif;background:#eee;--SmartThemeBlurTintColor:#fff;--SmartThemeBodyColor:#222;--SmartThemeChatTintColor:#fafafa;--SmartThemeBorderColor:#aaa5;--SmartThemeQuoteColor:#675ad0}#chat{height:50vh;overflow:auto}.mes{padding:20px}.menu_button{border-radius:8px}button{cursor:pointer}#bs-pc-settings-content{padding:10px}</style></head><body><div id="preset-row"><select id="settings_preset_openai"></select></div><div id="bs-pc-settings-content"></div><div id="chat"></div><script type="module">
- import {createPresetTools} from '/scripts/extensions/third-party/bs/preset-tools.js?v=1.11.0';
- import {createChatNavigation} from '/scripts/extensions/third-party/bs/chat-navigation.js?v=1.11.0';
- const names=['Default','v1.0','哥哥','小冰块❄️3.86正式版','我爱你,宝宝','我爱你宝宝','打工喵 特别版v_1.3','爱神-Gemini v1.3','爱神-Gemini v1.4','【Puppy】小狗之神-4ac-冬日微醺-重制版v2.4','【Puppy】另一个预设'];
+ import {createPresetTools} from '/scripts/extensions/third-party/bs/preset-tools.js?v=1.11.1';
+ import {createChatNavigation} from '/scripts/extensions/third-party/bs/chat-navigation.js?v=1.11.1';
+ const names=JSON.parse(localStorage.getItem('bs-test-catalog')||'null')||['Default','v1.0','哥哥','小冰块❄️3.86正式版','我爱你,宝宝','我爱你宝宝','打工喵 特别版v_1.3','爱神-Gemini v1.3','爱神-Gemini v1.4','【Puppy】小狗之神-4ac-冬日微醺-重制版v2.4','【Puppy】另一个预设'];
  const select=document.querySelector('select');names.forEach((name,i)=>select.add(new Option(name,String(i))));
  const model={prompts:[],prompt_order:[],preset_settings_openai:'Default'};
  const pm={serviceSettings:model,getPromptById(){}};
  const manager={getAllPresets:()=>names,getPresetList:()=>({presets:[],preset_names:{}}),async selectPreset(value){select.value=value;model.preset_settings_openai=select.selectedOptions[0].text;}};
- window.fixture={pm,model,manager};
+ const toolSettings=JSON.parse(localStorage.getItem('bs-test-settings')||'{"search":true}');
+ window.fixture={pm,model,manager,names,toolSettings};
  const chat=Array.from({length:120},(_,i)=>({mes:'第'+i+'楼，这是测试聊天记录内容，搜索关键词：needle。'.repeat(15),name:i%2?'角色':'用户'}));
- const commands={}; const context={chat,chatCompletionSettings:model,saveSettingsDebounced(){},getCurrentChatId:()=>'test',SlashCommand:{fromProps:x=>x},SlashCommandParser:{commands,addCommandObject:x=>commands[x.name]=x},executeSlashCommandsWithOptions:async()=>({})};
- window.SillyTavern={getContext:()=>context};window.tools=createPresetTools({context,settings:{search:true},onRefresh:()=>window.tools?.refresh()});window.nav=createChatNavigation({context,settings:{}});window.nav.refresh();await new Promise(r=>setTimeout(r,50));window.tools.refresh();window.ready=true;
+ const commands={}; const context={chat,chatCompletionSettings:model,saveSettingsDebounced(){localStorage.setItem('bs-test-settings',JSON.stringify(toolSettings));},getCurrentChatId:()=>'test',SlashCommand:{fromProps:x=>x},SlashCommandParser:{commands,addCommandObject:x=>commands[x.name]=x},executeSlashCommandsWithOptions:async()=>({})};
+ window.SillyTavern={getContext:()=>context};window.tools=createPresetTools({context,settings:toolSettings,onRefresh:()=>window.tools?.refresh()});window.nav=createChatNavigation({context,settings:{}});window.nav.refresh();await new Promise(r=>setTimeout(r,50));window.tools.refresh();window.ready=true;
  </script></body></html>`});
 });
 await page.goto('https://st.test/');await page.waitForFunction(()=>window.ready);
@@ -60,8 +61,11 @@ await page.evaluate(()=>{for(const name of ['--SmartThemeBlurTintColor','--Smart
 await page.getByRole('button',{name:'完成分组',exact:true}).click();
 const manual=page.locator('.bs-preset-group').filter({has:page.locator('summary .bs-preset-group-title',{hasText:'常用预设'})});
 assert.equal(await manual.locator('.bs-preset-option').count(),1);
-await page.getByRole('button',{name:'关闭',exact:true}).click();await page.locator('#bs-preset-launch').click();
-await manual.locator('.bs-preset-option').waitFor();
+await page.getByRole('button',{name:'关闭',exact:true}).click();
+await page.evaluate(()=>{const name='[常用预设]导入版';window.fixture.names.push(name);document.querySelector('#settings_preset_openai').add(new Option(name,'99'));localStorage.setItem('bs-test-catalog',JSON.stringify(window.fixture.names));window.tools.refresh();});
+await page.locator('#bs-preset-launch').click();assert.equal(await manual.count(),1);assert.equal(await manual.locator('.bs-preset-option').count(),2);
+await page.reload();await page.waitForFunction(()=>window.ready);await page.locator('#bs-preset-launch').click();assert.equal(await manual.count(),1);assert.equal(await manual.locator('.bs-preset-option').count(),2);
+console.log('PASS: new matching prefix joins the existing custom folder and survives page reload.');
 await page.getByRole('button',{name:'分组管理',exact:true}).click();await page.getByRole('button',{name:'移除分组',exact:true}).click();
 assert.equal(await manual.count(),0);await page.getByRole('button',{name:'完成分组',exact:true}).click();
 

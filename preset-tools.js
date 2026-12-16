@@ -1,7 +1,7 @@
-import { createNativePromptSearch } from './prompt-search.js?v=1.11.0';
-import { createSwitchProfiles } from './switch-profiles.js?v=1.11.0';
-import { createPresetSliderGuard } from './preset-slider-guard.js?v=1.11.0';
-import { createPresetDefaults } from './preset-defaults.js?v=1.11.0';
+import { createNativePromptSearch } from './prompt-search.js?v=1.11.1';
+import { createSwitchProfiles } from './switch-profiles.js?v=1.11.1';
+import { createPresetSliderGuard } from './preset-slider-guard.js?v=1.11.1';
+import { createPresetDefaults } from './preset-defaults.js?v=1.11.1';
 const LIST = '[id$="prompt_manager_list"]';
 const norm = value => String(value ?? '').normalize('NFKC').toLocaleLowerCase();
 const termsFor = query => norm(query).trim().split(/\s+/u).filter(Boolean);
@@ -120,13 +120,17 @@ export function createPresetGrouping({ settings, onSave }) {
     function list(items) {
         const state = read(), natural = groupPresets(items), result = new Map();
         const removed = new Set(state.removedAuto), assignments = new Map(state.assignments.map(a => [a.presetName,a]));
+        const customNames = new Map(state.groups.map(group => [norm(group.name),group.key]));
         for (const group of state.groups) result.set(group.key, { ...group, custom:true, items:[] });
-        for (const group of natural) if (group.key !== '__ungrouped__' && !removed.has(group.key)) result.set(group.key, { ...group, items:[] });
+        for (const group of natural) if (group.key !== '__ungrouped__' && !removed.has(group.key) && !customNames.has(norm(group.name))) result.set(group.key, { ...group, items:[] });
         const ungrouped = { key:'__ungrouped__', name:'未分组', items:[] };
         const inferred = new Map(natural.flatMap(group => group.items.map(item => [item.name,group.key])));
         for (const item of items) {
             const assigned = assignments.get(item.name);
-            const key = assigned?.groupKey ?? inferred.get(item.name);
+            let key = assigned?.groupKey ?? inferred.get(item.name);
+            // An imported prefix can match a custom group created earlier. Route
+            // it to that folder instead of presenting two identical group names.
+            if (key !== '__ungrouped__' && !key.startsWith('custom:')) key = customNames.get(norm(assigned?.groupName ?? key)) ?? key;
             // Preserve a manually chosen automatic group even if its original
             // prefix-matched presets were subsequently renamed or removed.
             if (assigned && !result.has(key) && !key.startsWith('custom:') && key !== ungrouped.key && !removed.has(key) && assigned.groupName) {
@@ -157,9 +161,14 @@ export function createPresetGrouping({ settings, onSave }) {
         const group = list(items).find(g => g.key === groupKey);
         if (!group || groupKey === '__ungrouped__') throw new Error('请选择要移除的分组。');
         const state = read(), names = new Set(group.items.map(item => item.name));
-        const assignments = state.assignments.map(a => names.has(a.presetName) || a.groupKey === groupKey ? { presetName:a.presetName, groupKey:'__ungrouped__', groupName:'未分组' } : a);
+        const autoKeys = new Set(group.custom ? [] : [groupKey]);
+        if (group.custom) {
+            for (const natural of groupPresets(items)) if (natural.key !== '__ungrouped__' && norm(natural.name) === norm(group.name)) autoKeys.add(natural.key);
+            for (const assigned of state.assignments) if (!assigned.groupKey.startsWith('custom:') && assigned.groupKey !== '__ungrouped__' && norm(assigned.groupName ?? assigned.groupKey) === norm(group.name)) autoKeys.add(assigned.groupKey);
+        }
+        const assignments = state.assignments.map(a => names.has(a.presetName) || a.groupKey === groupKey || autoKeys.has(a.groupKey) ? { presetName:a.presetName, groupKey:'__ungrouped__', groupName:'未分组' } : a);
         for (const name of names) if (!assignments.some(a => a.presetName === name)) assignments.push({ presetName:name, groupKey:'__ungrouped__', groupName:'未分组' });
-        write({ groups:state.groups.filter(g => g.key !== groupKey), assignments, removedAuto:group.custom ? state.removedAuto : [...new Set([...state.removedAuto,groupKey])] });
+        write({ groups:state.groups.filter(g => g.key !== groupKey), assignments, removedAuto:[...new Set([...state.removedAuto,...autoKeys])] });
     }
     function renamePreset(oldName, newName) {
         if (!oldName || !newName || oldName === newName) return;

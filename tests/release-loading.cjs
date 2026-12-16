@@ -63,10 +63,13 @@ async function main(){
     entry.namespace.onDisable();assert.equal(d.querySelector('#bs-pc-settings'),null);assert.equal(range.hasAttribute('inert'),false);assert.equal(handlers.size,0);
     extensionSettings.baishui_preset_copy=JSON.parse(JSON.stringify(extensionSettings.baishui_preset_copy));
     entry.namespace.onEnable();for(let i=0;i<3;i++)await new Promise(resolve=>w.requestAnimationFrame(resolve));assert.equal(d.querySelectorAll('#bs-pc-settings').length,1);assert.equal(d.querySelectorAll('.bs-preset-default').length,1);assert.equal(number.value,'0.83');assert.equal(d.querySelector('.bs-preset-default').textContent,'默认 0.70');assert.ok([...coreLoads.values()].every(count=>count===1));
+    // Native preset events retain the manual folder after a settings reload.
+    extensionSettings.baishui_preset_copy.presetGrouping={groups:[{key:'custom:reload',name:'常用'}],assignments:[{presetName:'A',groupKey:'custom:reload',groupName:'常用'}],removedAuto:[]};
     // Rename from native UI and import/re-import use the same immutable records.
     const option=d.querySelector('option');option.textContent='Renamed A';settings.preset_settings_openai='Renamed A';
     w.presetManager.getCompletionPresetByName=name=>name==='Renamed A'?saved:undefined;
     handlers.get('renamed')({apiId:'openai',oldName:'A',newName:'Renamed A'});
+    assert.equal(extensionSettings.baishui_preset_copy.presetGrouping.assignments[0].presetName,'Renamed A');
     for(let i=0;i<2;i++)await new Promise(resolve=>w.requestAnimationFrame(resolve));
     assert.equal(d.querySelector('.bs-preset-default').textContent,'默认 0.70');assert.equal(number.value,'0.83');
     const imported={temperature:1.2,prompts:[]};
@@ -78,8 +81,10 @@ async function main(){
     imported.temperature=.5;settings.temp_openai=.5;select.dispatchEvent(new w.Event('change',{bubbles:true}));
     for(let i=0;i<2;i++)await new Promise(resolve=>w.requestAnimationFrame(resolve));
     assert.equal(d.querySelector('.bs-preset-default').textContent,'默认 1.20');assert.equal(number.value,'0.50');
+    extensionSettings.baishui_preset_copy.presetGrouping.assignments.push({presetName:'New import',groupKey:'custom:reload',groupName:'常用'});
     newOption.remove();select.value='0';handlers.get('deleted')({apiId:'openai',name:'New import'});
     assert.equal(extensionSettings.baishui_preset_copy.presetOriginalDefaults.some(item=>item.name==='New import'),false);
+    assert.deepEqual(Array.from(extensionSettings.baishui_preset_copy.presetGrouping.assignments,a=>a.presetName),['Renamed A']);
     entry.namespace.onDisable();assert.equal(handlers.size,0);dom.window.close();
     console.log('PASS: actual versioned module graph bypasses cache, shares core modules, replaces stale settings; initial defaults survive native saves, persisted-settings reload, rename and same-name re-import; new imports/deletion, numeric saves, track protection and hook cleanup work.');
 }
