@@ -227,6 +227,7 @@ body.bs-pc-protect #chat .mes .mes_text :is(button,input,textarea,select,[conten
 
 /* One QR entry opens a compact four-action menu. */
 .bs-theme-modal.bs-chat-nav-modal { width:min(440px,calc(100vw - 24px)); height:fit-content; min-height:0; max-height:calc(100dvh - 32px); margin:auto; border-radius:14px; }
+.bs-chat-nav-loading::backdrop { backdrop-filter:none; }
 .bs-chat-nav-modal .bs-theme-header { padding:12px; gap:8px; }
 .bs-chat-nav-modal .bs-theme-header > strong { flex:1; min-width:0; }
 .bs-chat-nav-menu { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; padding:0 12px 12px; }

@@ -1,7 +1,10 @@
 const COMMAND = 'bs-chat-nav';
 const MESSAGE = `/${COMMAND}`;
 const LABEL = '聊天导航';
+const LOAD_BATCH_SIZE = 24;
 let legacyDispatch = null, legacyRegistered = false;
+const yieldToBrowser = () => new Promise(resolve => setTimeout(resolve, 16));
+const getNativeMessageLoader = async () => (await import('../../../../script.js')).showMoreMessages;
 const node = (tag, props = {}, text) => {
     const result = Object.assign(document.createElement(tag), props);
     if (text !== undefined) result.textContent = text;
@@ -46,7 +49,7 @@ export function searchChat(chat, query, scope = {}) {
     return matches;
 }
 
-export function createChatNavigation({ context, settings }) {
+export function createChatNavigation({ context, settings, getMessageLoader = getNativeMessageLoader }) {
     let destroyed = false, dialog = null, debounceTimer, retryTimer, registered = false;
     let installing = null, installed = false, qrApi = null, commandObject = null;
     let launch, hint, pendingSet = null, retryCount = 0, savedSearchScope=null;
@@ -133,23 +136,55 @@ export function createChatNavigation({ context, settings }) {
             if (enabled() && !installed && !retryTimer && retryCount++ < 30) retryTimer = setTimeout(() => { retryTimer = null; refresh(); }, 1000);
         });
     }
-    async function jump(floor, snapshot, bottom = false) {
+    function currentChat(snapshot) {
         const current = live();
         if (!enabled() || current.chat !== snapshot.chat || current.getCurrentChatId?.() !== snapshot.id) throw new Error('聊天已切换，请重新打开聊天导航。');
-        if (!Number.isInteger(floor) || floor < 0 || floor >= current.chat.length) throw new Error('请输入范围内的整数楼层。');
-        if (bottom) {
-            const container = document.getElementById('chat');
-            if (!container) throw new Error('聊天区域尚未就绪，请稍后重试。');
-            // chat-jump aligns the last message's first line. A manual bottom
-            // action must reach its end, even with automatic scrolling disabled.
-            const behavior = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth';
-            if (typeof container.scrollTo === 'function') container.scrollTo({ top:container.scrollHeight, behavior });
-            else container.scrollTop = container.scrollHeight;
-            return;
+        return current;
+    }
+    function chatContainer() {
+        const container = document.getElementById('chat');
+        if (!container) throw new Error('聊天区域尚未就绪，请稍后重试。');
+        return container;
+    }
+    function scrollToEdge(container, bottom) {
+        const top = bottom ? container.scrollHeight : 0;
+        if (typeof container.scrollTo === 'function') container.scrollTo({ top, behavior:'instant' });
+        else container.scrollTop = top;
+    }
+    function firstMountedFloor(container) {
+        const message = container.querySelector(':scope > .mes[mesid]');
+        const floor = Number(message?.getAttribute('mesid'));
+        if (!Number.isInteger(floor) || floor < 0) throw new Error('聊天消息尚未显示，请稍后重试。');
+        return floor;
+    }
+    async function loadThroughFloor(floor, container, snapshot, isOpen, status) {
+        let firstFloor = firstMountedFloor(container);
+        if (firstFloor <= floor) return;
+
+        const showMoreMessages = await getMessageLoader().catch(() => null);
+        if (!isOpen()) return;
+        if (typeof showMoreMessages !== 'function') throw new Error('当前酒馆不支持分批加载旧消息，请更新酒馆后重试。');
+        // The native /chat-jump mounts the entire gap in one synchronous render.
+        // Keep native message markup and events, but yield between small batches.
+        while (firstFloor > floor) {
+            status.textContent = `正在分批加载旧消息，还有 ${firstFloor - floor} 楼…`;
+            await yieldToBrowser();
+            if (!isOpen()) return;
+            currentChat(snapshot);
+            if (chatContainer() !== container) throw new Error('聊天界面已刷新，请重试。');
+            firstFloor = firstMountedFloor(container);
+            if (firstFloor <= floor) break;
+            await showMoreMessages(Math.min(LOAD_BATCH_SIZE, firstFloor - floor));
+            if (!isOpen()) return;
+            currentChat(snapshot);
+            const nextFloor = firstMountedFloor(container);
+            if (nextFloor >= firstFloor) throw new Error('旧消息加载未继续，请关闭后重试。');
+            firstFloor = nextFloor;
         }
+    }
+    async function jumpToMountedFloor(floor, current) {
         if (typeof current.executeSlashCommandsWithOptions !== 'function') throw new Error('当前酒馆缺少楼层跳转接口，请更新酒馆。');
         if (current.SlashCommandParser?.commands && !current.SlashCommandParser.commands['chat-jump']) throw new Error('当前酒馆不支持 /chat-jump，请更新酒馆后使用跳转。');
-        // Native chat-jump loads missing older messages before scrolling/highlighting.
         const result = await current.executeSlashCommandsWithOptions(`/chat-jump ${floor}`, { handleParserErrors:false });
         if (result?.isError || result?.isAborted) throw new Error('楼层跳转未完成，请重试。');
     }
@@ -169,13 +204,40 @@ export function createChatNavigation({ context, settings }) {
         const range = () => `楼层从 0 开始，当前范围 0–${snapshot.chat.length - 1}`;
         status.textContent = range();
         let pending = false, generation = 0;
-        const navigate = async (floor, bottom = false) => {
+        const isOpen = () => dialog === popup && popup.open;
+        const navigate = async (floor, edge = null) => {
             if (pending) return;
             pending = true; status.textContent = '正在定位楼层…';
-            popup.querySelectorAll('button,input').forEach(el => { el.disabled = true; });
-            try { await jump(floor, snapshot, bottom); if (dialog === popup) popup.close(); }
-            catch (error) { if (popup.isConnected) status.textContent = error.message; }
-            finally { pending = false; popup.querySelectorAll('button,input').forEach(el => { el.disabled = false; }); }
+            const controls = popup.querySelectorAll('.bs-chat-nav-menu button, .bs-chat-nav-panel button, .bs-chat-nav-panel input');
+            controls.forEach(el => { el.disabled = true; });
+            try {
+                const current = currentChat(snapshot);
+                const target = edge === 'bottom' ? current.chat.length - 1 : floor;
+                if (!Number.isInteger(target) || target < 0 || target >= current.chat.length) throw new Error('请输入范围内的整数楼层。');
+                const container = chatContainer();
+                if (edge !== 'bottom') {
+                    popup.classList.add('bs-chat-nav-loading');
+                    await loadThroughFloor(target, container, snapshot, isOpen, status);
+                    if (!isOpen()) return;
+                    currentChat(snapshot);
+                    if (chatContainer() !== container) throw new Error('聊天界面已刷新，请重试。');
+                }
+                if (edge) {
+                    popup.close();
+                    // Restore dialog focus before applying the final scroll position.
+                    try { scrollToEdge(container, edge === 'bottom'); }
+                    catch (error) { report(error); }
+                } else {
+                    await jumpToMountedFloor(target, currentChat(snapshot));
+                    if (isOpen()) popup.close();
+                }
+            } catch (error) {
+                if (isOpen()) status.textContent = error.message;
+            } finally {
+                pending = false;
+                popup.classList.remove('bs-chat-nav-loading');
+                controls.forEach(el => { el.disabled = false; });
+            }
         };
         const selectMode = (mode, control) => {
             generation++; clearTimeout(debounceTimer); panel.replaceChildren(); status.textContent = range();
@@ -235,13 +297,19 @@ export function createChatNavigation({ context, settings }) {
                 render(); input.focus();
             }
         };
-        menu.append(action('一键回顶', () => navigate(0)), action('一键回底', () => navigate(snapshot.chat.length - 1, true)));
+        menu.append(action('一键回顶', () => navigate(0, 'top')), action('一键回底', () => navigate(null, 'bottom')));
         for (const [mode, text] of [['search','搜索聊天记录'], ['jump','跳转指定楼层']]) {
             const button = action(text, () => selectMode(mode, button)); button.setAttribute('aria-pressed','false'); menu.append(button);
         }
         popup.append(header, menu, status, panel);
-        popup.addEventListener('cancel', event => { if (pending) event.preventDefault(); });
-        popup.addEventListener('close', () => { generation++; clearTimeout(debounceTimer); popup.remove(); if (dialog === popup) dialog = null; });
+        popup.addEventListener('close', () => {
+            generation++;
+            popup.remove();
+            if (dialog === popup) {
+                clearTimeout(debounceTimer);
+                dialog = null;
+            }
+        });
         document.body.append(popup); popup.showModal();
     }
     const changed = context.eventTypes?.CHAT_CHANGED ?? context.event_types?.CHAT_CHANGED;

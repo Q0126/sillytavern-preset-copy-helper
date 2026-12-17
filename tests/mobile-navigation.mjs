@@ -12,12 +12,28 @@ const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,
 const errors=[];page.on('pageerror',e=>errors.push(e.message));
 await page.route('https://st.test/**',async route=>{
  const url=new URL(route.request().url());
+ if(url.pathname==='/script.js')return route.fulfill({contentType:'application/javascript',body:`
+ export async function showMoreMessages(count) {
+     const chat = document.querySelector('#chat');
+     const first = Number(chat.firstElementChild.getAttribute('mesid'));
+     window.batchSizes.push(count);
+     const batch = document.createDocumentFragment();
+     for (let floor = first - count; floor < first; floor++) {
+         const message = document.createElement('div');
+         message.className = 'mes';
+         message.setAttribute('mesid', floor);
+         message.textContent = '楼层 ' + floor;
+         batch.append(message);
+     }
+     chat.prepend(batch);
+ }
+ `});
  if(url.pathname==='/scripts/openai.js')return route.fulfill({contentType:'application/javascript',body:'export const promptManager=window.fixture.pm;export const oai_settings=window.fixture.model;'});
  if(url.pathname==='/scripts/preset-manager.js')return route.fulfill({contentType:'application/javascript',body:'export const getPresetManager=()=>window.fixture.manager;'});
  if(url.pathname.startsWith('/scripts/extensions/third-party/bs/')){const name=url.pathname.split('/').at(-1);return route.fulfill({contentType:name.endsWith('.css')?'text/css':'application/javascript',body:fs.readFileSync(`${root}/${name}`,'utf8')});}
  return route.fulfill({contentType:'text/html',body:`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/scripts/extensions/third-party/bs/style.css"><style>body{margin:0;font:16px sans-serif;background:#eee;--SmartThemeBlurTintColor:#fff;--SmartThemeBodyColor:#222;--SmartThemeChatTintColor:#fafafa;--SmartThemeBorderColor:#aaa5;--SmartThemeQuoteColor:#675ad0}#chat{height:50vh;overflow:auto}.mes{padding:20px}.menu_button{border-radius:8px;width:min-content;white-space:normal;word-break:break-all}button{cursor:pointer}#bs-pc-settings-content{padding:10px}</style></head><body><div id="preset-row"><select id="settings_preset_openai"></select></div><div id="bs-pc-settings-content"></div><div id="chat"></div><script type="module">
- import {createPresetTools} from '/scripts/extensions/third-party/bs/preset-tools.js?v=1.13.1';
- import {createChatNavigation} from '/scripts/extensions/third-party/bs/chat-navigation.js?v=1.13.1';
+ import {createPresetTools} from '/scripts/extensions/third-party/bs/preset-tools.js?v=1.13.2';
+ import {createChatNavigation} from '/scripts/extensions/third-party/bs/chat-navigation.js?v=1.13.2';
  const names=JSON.parse(localStorage.getItem('bs-test-catalog')||'null')||['Default','v1.0','哥哥','小冰块❄️3.86正式版','我爱你,宝宝','我爱你宝宝','打工喵 特别版v_1.3','爱神-Gemini v1.3','爱神-Gemini v1.4','【Puppy】小狗之神-4ac-冬日微醺-重制版v2.4','【Puppy】另一个预设'];
  const select=document.querySelector('select');names.forEach((name,i)=>select.add(new Option(name,String(i))));
  const model={prompts:[],prompt_order:[],preset_settings_openai:'Default'};
@@ -98,4 +114,42 @@ await page.getByRole('button',{name:'一键回底',exact:true}).click();
 await page.locator('.bs-chat-nav-modal').waitFor({state:'detached'});
 await page.waitForFunction(()=>{const host=document.querySelector('#chat');return Math.abs(host.scrollTop+host.clientHeight-host.scrollHeight)<2;});
 console.log('PASS: manual bottom reaches the end of a long final reply.');
+await page.evaluate(()=>{
+ const chat=window.SillyTavern.getContext().chat,host=document.querySelector('#chat');
+ while(chat.length<1200)chat.push({mes:'older chat fixture'});
+ host.replaceChildren();
+ for(let floor=1190;floor<1200;floor++){
+     const message=document.createElement('div');
+     message.className='mes';
+     message.setAttribute('mesid',floor);
+     message.textContent='楼层 '+floor;
+     host.append(message);
+ }
+ host.style.scrollBehavior='smooth';
+ window.batchSizes=[];
+ window.nav.open();
+});
+await page.getByRole('button',{name:'一键回顶',exact:true}).click();
+await page.waitForFunction(()=>window.batchSizes.length>0);
+await page.getByRole('button',{name:'关闭',exact:true}).click();
+await page.locator('.bs-chat-nav-modal').waitFor({state:'detached'});
+const cancelled=await page.evaluate(()=>window.batchSizes.length);
+await page.evaluate(()=>window.nav.open());
+await page.getByRole('button',{name:'一键回底',exact:true}).click();
+assert.deepEqual(await page.locator('#chat').evaluate(el=>({
+ batches:window.batchSizes.length,
+ atBottom:Math.abs(el.scrollTop+el.clientHeight-el.scrollHeight)<2,
+})),{batches:cancelled,atBottom:true});
+await page.evaluate(()=>window.nav.open());
+await page.getByRole('button',{name:'一键回顶',exact:true}).click();
+await page.locator('.bs-chat-nav-modal').waitFor({state:'detached'});
+const top=await page.locator('#chat').evaluate(el=>({
+ first:el.firstElementChild.getAttribute('mesid'),scrollTop:el.scrollTop,
+ loaded:window.batchSizes.reduce((sum,n)=>sum+n,0),maxBatch:Math.max(...window.batchSizes),
+}));
+assert.equal(top.first,'0');
+assert.equal(top.scrollTop,0);
+assert.equal(top.loaded,1190);
+assert.ok(top.maxBatch<=24);
+console.log('PASS: narrow mobile long-chat top loads native batches, closes mid-load and reaches both ends without a smooth scroll.');
 assert.deepEqual(errors,[]);await page.evaluate(()=>{window.nav.destroy();window.tools.destroy();});await browser.close();
