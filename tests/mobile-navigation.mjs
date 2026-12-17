@@ -16,8 +16,8 @@ await page.route('https://st.test/**',async route=>{
  if(url.pathname==='/scripts/preset-manager.js')return route.fulfill({contentType:'application/javascript',body:'export const getPresetManager=()=>window.fixture.manager;'});
  if(url.pathname.startsWith('/scripts/extensions/third-party/bs/')){const name=url.pathname.split('/').at(-1);return route.fulfill({contentType:name.endsWith('.css')?'text/css':'application/javascript',body:fs.readFileSync(`${root}/${name}`,'utf8')});}
  return route.fulfill({contentType:'text/html',body:`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/scripts/extensions/third-party/bs/style.css"><style>body{margin:0;font:16px sans-serif;background:#eee;--SmartThemeBlurTintColor:#fff;--SmartThemeBodyColor:#222;--SmartThemeChatTintColor:#fafafa;--SmartThemeBorderColor:#aaa5;--SmartThemeQuoteColor:#675ad0}#chat{height:50vh;overflow:auto}.mes{padding:20px}.menu_button{border-radius:8px;width:min-content;white-space:normal;word-break:break-all}button{cursor:pointer}#bs-pc-settings-content{padding:10px}</style></head><body><div id="preset-row"><select id="settings_preset_openai"></select></div><div id="bs-pc-settings-content"></div><div id="chat"></div><script type="module">
- import {createPresetTools} from '/scripts/extensions/third-party/bs/preset-tools.js?v=1.13.0';
- import {createChatNavigation} from '/scripts/extensions/third-party/bs/chat-navigation.js?v=1.13.0';
+ import {createPresetTools} from '/scripts/extensions/third-party/bs/preset-tools.js?v=1.13.1';
+ import {createChatNavigation} from '/scripts/extensions/third-party/bs/chat-navigation.js?v=1.13.1';
  const names=JSON.parse(localStorage.getItem('bs-test-catalog')||'null')||['Default','v1.0','哥哥','小冰块❄️3.86正式版','我爱你,宝宝','我爱你宝宝','打工喵 特别版v_1.3','爱神-Gemini v1.3','爱神-Gemini v1.4','【Puppy】小狗之神-4ac-冬日微醺-重制版v2.4','【Puppy】另一个预设'];
  const select=document.querySelector('select');names.forEach((name,i)=>select.add(new Option(name,String(i))));
  const model={prompts:[],prompt_order:[],preset_settings_openai:'Default'};

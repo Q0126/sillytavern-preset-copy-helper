@@ -59,7 +59,7 @@ export function createChatNavigation({ context, settings }) {
         const parser = context.SlashCommandParser, Command = context.SlashCommand;
         if (parser?.addCommandObject && Command?.fromProps) {
             if (parser.commands?.[COMMAND]) throw new Error(`命令 /${COMMAND} 已被占用，请检查重复安装的插件。`);
-            commandObject = Command.fromProps({ name:COMMAND, callback:async () => { if (enabled()) open(); return ''; }, helpString:'打开白水水聊天导航：回顶、指定楼层、搜索聊天记录、回底。' });
+            commandObject = Command.fromProps({ name:COMMAND, callback:async () => { if (enabled()) open(); return ''; }, helpString:'打开白水水聊天导航：回顶、回底、搜索聊天记录、指定楼层。' });
             parser.addCommandObject(commandObject);
         } else if (typeof context.registerSlashCommand === 'function') {
             legacyDispatch = () => { if (enabled()) open(); };
@@ -91,7 +91,7 @@ export function createChatNavigation({ context, settings }) {
             }
             set = pendingSet;
             if (!set.qrList.some(qr => qr.message?.trim() === MESSAGE)) {
-                api.createQuickReply(set.name, LABEL, { message:MESSAGE, title:'回到顶部 / 跳转楼层 / 搜索聊天记录 / 回到底部', showLabel:true });
+                api.createQuickReply(set.name, LABEL, { message:MESSAGE, title:'回到顶部 / 回到底部 / 搜索聊天记录 / 跳转楼层', showLabel:true });
             }
             // Retry the same in-progress set if saving fails; don't create another QR.
             await set.save();
@@ -235,11 +235,10 @@ export function createChatNavigation({ context, settings }) {
                 render(); input.focus();
             }
         };
-        menu.append(action('一键回顶', () => navigate(0)));
-        for (const [mode, text] of [['jump','跳转指定楼层'], ['search','搜索聊天记录']]) {
+        menu.append(action('一键回顶', () => navigate(0)), action('一键回底', () => navigate(snapshot.chat.length - 1, true)));
+        for (const [mode, text] of [['search','搜索聊天记录'], ['jump','跳转指定楼层']]) {
             const button = action(text, () => selectMode(mode, button)); button.setAttribute('aria-pressed','false'); menu.append(button);
         }
-        menu.append(action('一键回底', () => navigate(snapshot.chat.length - 1, true)));
         popup.append(header, menu, status, panel);
         popup.addEventListener('cancel', event => { if (pending) event.preventDefault(); });
         popup.addEventListener('close', () => { generation++; clearTimeout(debounceTimer); popup.remove(); if (dialog === popup) dialog = null; });
