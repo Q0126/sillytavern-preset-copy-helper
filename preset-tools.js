@@ -1,7 +1,7 @@
-import { createNativePromptSearch } from './prompt-search.js?v=1.14.1';
-import { createSwitchProfiles } from './switch-profiles.js?v=1.14.1';
-import { createPresetSliderGuard } from './preset-slider-guard.js?v=1.14.1';
-import { createPresetDefaults } from './preset-defaults.js?v=1.14.1';
+import { createNativePromptSearch } from './prompt-search.js?v=1.14.2';
+import { createSwitchProfiles } from './switch-profiles.js?v=1.14.2';
+import { createPresetSliderGuard } from './preset-slider-guard.js?v=1.14.2';
+import { createPresetDefaults } from './preset-defaults.js?v=1.14.2';
 const LIST = '[id$="prompt_manager_list"]';
 const norm = value => String(value ?? '').normalize('NFKC').toLocaleLowerCase();
 const termsFor = query => norm(query).trim().split(/\s+/u).filter(Boolean);

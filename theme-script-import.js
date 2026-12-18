@@ -7,7 +7,7 @@ export function createThemeImportMenu({ getThemes, getSelectedTheme, pickFiles }
         clearTimeout(timer);
     }
 
-    function decorate(group, preferTheme) {
+    function decorate(group, onThemeConfirm) {
         const popup = group.closest('[role="dialog"]');
         const confirm = popup?.querySelector('button.popup-button-ok');
         const cancel = confirm?.nextElementSibling;
@@ -64,12 +64,11 @@ export function createThemeImportMenu({ getThemes, getSelectedTheme, pickFiles }
                 return;
             }
             cancel.click();
-            pickFiles(selection.value);
+            onThemeConfirm(selection.value);
         }
 
         group.addEventListener('change', onChange);
         confirm.addEventListener('click', onConfirm, true);
-        if (preferTheme && !theme.disabled) selectTheme();
         cleanup = () => {
             group.removeEventListener('change', onChange);
             confirm.removeEventListener('click', onConfirm, true);
@@ -83,7 +82,7 @@ export function createThemeImportMenu({ getThemes, getSelectedTheme, pickFiles }
         };
     }
 
-    function start(preferTheme) {
+    function start(onThemeConfirm = pickFiles) {
         stopWaiting();
         cleanup?.();
         cleanup = undefined;
@@ -95,7 +94,7 @@ export function createThemeImportMenu({ getThemes, getSelectedTheme, pickFiles }
                 candidate.querySelector('input[type="radio"][value="preset"]'));
             if (!group) return;
             stopWaiting();
-            decorate(group, preferTheme);
+            decorate(group, onThemeConfirm);
         });
         observer.observe(document.body, { childList: true, subtree: true });
         timer = setTimeout(stopWaiting, 2000);

@@ -7,7 +7,7 @@ async function main() {
     const dom = new JSDOM(`
         <select id="themes"><option>A</option><option>B</option><option>C</option></select>
         <div id="tavern_helper"><div id="script-library">
-            <div><div><button id="native-import" class="menu_button"><i class="fa-solid fa-file-import"></i>导入</button></div></div>
+            <div><div><button id="native-create" class="menu_button"><i class="fa-solid fa-scroll"></i>+ 脚本</button><button id="native-import" class="menu_button"><i class="fa-solid fa-file-import"></i>导入</button></div></div>
             <div><div><input id="global-toggle" type="checkbox" checked></div></div>
             <div><div data-container-type="global"></div></div>
             <div><div data-container-type="character"></div></div>
@@ -79,6 +79,8 @@ async function main() {
         confirm.nextElementSibling.onclick = () => overlay.remove();
         document.body.append(overlay);
     };
+    const nativeCreate = document.querySelector('#native-create');
+    nativeCreate.onclick = nativeImport.onclick;
     const openNativePrompt = async (control = nativeImport) => {
         control.click();
         await new Promise(resolve => setTimeout(resolve, 0));
@@ -98,7 +100,9 @@ async function main() {
     assert.ok(section.nextElementSibling.classList.contains('bs-theme-script-worldbook'));
     assert.ok(document.querySelector('#worldbook').classList.contains('bs-theme-script-worldbook'));
     assert.equal(writes, 0);
-    const picker = section.querySelector('select');
+    assert.equal(section.querySelector('select'), null);
+    assert.equal(section.textContent.includes('绑定到美化'), false);
+    assert.equal(section.querySelector('button[aria-label="导入"]'), null);
     const control = text => [...section.querySelectorAll('button')].find(item => item.getAttribute('aria-label') === text);
     const switchTheme = async (name, mode) => {
         select.value = name;
@@ -127,14 +131,16 @@ async function main() {
         await files.onchange();
     };
 
-    control('+ 脚本').click();
+    let popup = await openNativePrompt(nativeCreate);
+    popup.querySelector('[value="baishui-theme"]').click();
+    popup.querySelector('.popup-button-ok').click();
     fillEditor('Theme A', '/* A */');
     assert.deepEqual(enabledScripts(), ['Existing global']);
     setEnabled('Theme A', true);
     assert.equal(trees.length, 3);
     assert.deepEqual(enabledScripts(), ['Existing global', 'Theme A']);
 
-    let popup = await openNativePrompt();
+    popup = await openNativePrompt();
     assert.ok(popup.querySelector('[value="global"]').checked);
     const themeRadio = popup.querySelector('[value="baishui-theme"]');
     themeRadio.click();
@@ -153,7 +159,8 @@ async function main() {
         ],
     }) });
     assert.deepEqual(enabledScripts(), ['Existing global', 'Theme A']);
-    assert.equal(picker.value, 'B');
+    assert.ok(control('启用 Theme A'));
+    assert.equal(control('启用 Theme B'), undefined);
     popup = await openNativePrompt();
     popup.querySelector('[value="baishui-theme"]').click();
     popup.querySelector('[value="preset"]').click();
@@ -164,9 +171,8 @@ async function main() {
     assert.notEqual(themeB.id, 'existing');
     assert.deepEqual(themeB.data, data);
     assert.deepEqual(themeB.button.buttons, [{ name: 'Play', visible: true }]);
-    setEnabled('Theme B', true);
-    assert.deepEqual(enabledScripts(), ['Existing global', 'Theme A']);
     await switchTheme('B', 'jquery');
+    setEnabled('Theme B', true);
     assert.deepEqual(enabledScripts(), ['Existing global', 'Theme B']);
     const groupToggle = section.querySelector('#bs-theme-scripts-enabled');
     groupToggle.click();
@@ -194,8 +200,8 @@ async function main() {
     assert.deepEqual(trees[3].scripts[0].data, data);
     assert.deepEqual(enabledScripts(), ['Existing global', 'Theme B (edited)']);
     const previousTrees = structuredClone(trees);
-    popup = await openNativePrompt(control('导入'));
-    assert.ok(popup.querySelector('[value="baishui-theme"]').checked);
+    popup = await openNativePrompt();
+    popup.querySelector('[value="baishui-theme"]').click();
     assert.equal(popup.querySelector('select').value, 'B');
     popup.querySelector('.popup-button-ok').click();
     await importFiles({ name: 'invalid.json', text: async () => '{"type":"folder","scripts":[{}]}' });
@@ -210,7 +216,7 @@ async function main() {
     assert.deepEqual(enabledScripts(), ['Existing global']);
     [...select.options].find(option => option.value === 'A').remove();
     await new Promise(resolve => setTimeout(resolve, 0));
-    assert.match([...picker.options].find(option => option.value === 'A').textContent, /美化已不存在/);
+    assert.equal(section.querySelector('select'), null);
 
     assert.deepEqual(trees.slice(0, 2), [existing, nativeFolder]);
     select.add(new window.Option('A'));

@@ -1,4 +1,4 @@
-import { createThemeImportMenu } from './theme-script-import.js?v=1.14.1';
+import { createThemeImportMenu } from './theme-script-import.js?v=1.14.2';
 
 const GLOBAL = { type: 'global' };
 const FOLDER_PREFIX = 'baishui-theme-scripts-';
@@ -88,14 +88,11 @@ async function readImport(file) {
 export function createThemeScripts({ context, settings = {} }) {
     let nativeSelect, optionObserver, section, selectedTheme, lastView;
     let queued = false, disposed = false;
-    let globalToggle, nativeImport, pendingImportTheme;
-    let preferThemeImport = false;
+    let globalToggle, nativeImport, nativeCreate, pendingImportTheme;
     const worldbookUi = new Set();
     const title = makeElement('div', { className: 'font-bold' }, '美化脚本');
-    const description = makeElement('div', { className: 'mt-0.25 th-text-sm opacity-70' });
     const themeToggle = makeElement('input', { id: 'bs-theme-scripts-enabled', type: 'checkbox', className: 'peer sr-only', ariaLabel: '启用这套美化的脚本' });
     const themeSwitch = makeElement('label', { htmlFor: themeToggle.id, title: '启用这套美化的脚本', className: 'bs-theme-script-switch-track' });
-    const picker = makeElement('select', { className: 'text_pole', ariaLabel: '绑定的美化' });
     const list = makeElement('div', { className: 'bs-theme-script-list' });
     const status = makeElement('small', { role: 'status', className: 'bs-theme-script-status' });
     const files = makeElement('input', { type: 'file', accept: '.json,.js', multiple: true, hidden: true });
@@ -108,15 +105,6 @@ export function createThemeScripts({ context, settings = {} }) {
     const editActions = makeElement('div', { className: 'bs-theme-script-actions' });
     editActions.append(makeElement('button', { type: 'submit', className: 'menu_button' }, '保存脚本'), button('取消', closeEditor));
     editor.append(editActions);
-    const add = toolButton('+ 脚本', 'fa-scroll', () => openEditor(), true);
-    const importButton = toolButton('导入', 'fa-file-import', () => {
-        if (!nativeImport) {
-            pickFiles(selectedTheme);
-            return;
-        }
-        preferThemeImport = true;
-        nativeImport.click();
-    }, true);
     const importMenu = createThemeImportMenu({ getThemes, getSelectedTheme: () => selectedTheme, pickFiles });
 
     function getThemes() {
@@ -184,14 +172,15 @@ export function createThemeScripts({ context, settings = {} }) {
         status.textContent = error.message || String(error);
     }
 
-    function openEditor(script) {
+    function openEditor(script, theme = selectedTheme) {
         status.textContent = '';
-        editing = { theme: selectedTheme, id: script?.id };
-        editorTitle.textContent = `${script ? '编辑' : '新建'}脚本 · ${selectedTheme}`;
+        editing = { theme, id: script?.id };
+        editorTitle.textContent = `${script ? '编辑' : '新建'}脚本`;
         nameInput.value = script?.name ?? '';
         codeInput.value = script?.content ?? '';
         editor.hidden = false;
         nameInput.focus();
+        editor.scrollIntoView?.({ block: 'nearest' });
     }
 
     function closeEditor() {
@@ -228,7 +217,6 @@ export function createThemeScripts({ context, settings = {} }) {
         const selected = Array.from(files.files);
         files.value = '';
         if (!theme || !selected.length) return;
-        importButton.disabled = true;
         try {
             const imported = await Promise.all(selected.map(async file => {
                 try {
@@ -240,11 +228,6 @@ export function createThemeScripts({ context, settings = {} }) {
             if (disposed) return;
             const scripts = imported.flat();
             changeScripts(theme, existing => [...existing, ...scripts]);
-            if (selectedTheme !== theme) {
-                selectedTheme = theme;
-                closeEditor();
-                refresh();
-            }
             status.textContent = `已导入 ${scripts.length} 个脚本到「${theme}」，打开各自开关后才会运行`;
             window.toastr?.success?.(status.textContent);
         } catch (error) {
@@ -252,35 +235,21 @@ export function createThemeScripts({ context, settings = {} }) {
                 showError(error);
                 window.toastr?.error?.(status.textContent);
             }
-        } finally {
-            importButton.disabled = false;
         }
     };
 
     function render(trees, active) {
-        const names = getThemes();
-        if (active && !names.has(active)) names.set(active, active);
-        for (const tree of trees) {
-            if (isThemeFolder(tree) && !names.has(tree.name)) names.set(tree.name, `${tree.name}（美化已不存在）`);
-        }
-        if (!names.has(selectedTheme)) selectedTheme = names.has(active) ? active : names.keys().next().value;
+        selectedTheme = active;
         const folder = trees.find(tree => isThemeFolder(tree) && tree.name === selectedTheme);
         const scripts = folder?.scripts ?? [];
         const globalEnabled = globalToggle?.checked !== false;
         const themeEnabled = !pausedThemes().includes(selectedTheme);
-        const view = JSON.stringify([Array.from(names), active, selectedTheme, globalEnabled, themeEnabled,
+        const view = JSON.stringify([active, globalEnabled, themeEnabled,
             scripts.map(({ id, name, enabled }) => [id, name, enabled])]);
         if (view === lastView) return;
         lastView = view;
-        picker.replaceChildren(...Array.from(names, ([value, label]) =>
-            makeElement('option', { value }, label)));
-        description.textContent = selectedTheme ? `绑定到美化「${selectedTheme}」${selectedTheme === active ? '（当前使用）' : ''}` : '';
         themeToggle.checked = Boolean(selectedTheme) && themeEnabled;
         themeToggle.disabled = !selectedTheme;
-        picker.disabled = !selectedTheme;
-        picker.value = selectedTheme ?? '';
-        add.disabled = !selectedTheme;
-        importButton.disabled = !selectedTheme;
         list.replaceChildren();
         if (!scripts.length) {
             list.append(makeElement('div', { className: 'text-center opacity-50' }, selectedTheme ? '暂无脚本' : '请先在用户设置中保存或导入一套美化'));
@@ -361,12 +330,22 @@ export function createThemeScripts({ context, settings = {} }) {
     }
 
     function onNativeImport() {
-        importMenu.start(preferThemeImport);
-        preferThemeImport = false;
+        importMenu.start();
+    }
+
+    function onNativeCreate() {
+        importMenu.start(theme => openEditor(undefined, theme));
     }
 
     function mountNativeControls(anchor) {
-        const toolbarImport = anchor.parentElement.firstElementChild?.querySelector('.fa-file-import')?.closest('.menu_button');
+        const toolbar = anchor.parentElement.firstElementChild;
+        const toolbarImport = toolbar?.querySelector('.fa-file-import')?.closest('.menu_button');
+        const toolbarCreate = toolbar?.querySelector('.fa-scroll')?.closest('.menu_button');
+        if (nativeCreate !== toolbarCreate) {
+            nativeCreate?.removeEventListener('click', onNativeCreate, true);
+            nativeCreate = toolbarCreate;
+            nativeCreate?.addEventListener('click', onNativeCreate, true);
+        }
         if (nativeImport !== toolbarImport) {
             nativeImport?.removeEventListener('click', onNativeImport, true);
             nativeImport = toolbarImport;
@@ -385,17 +364,12 @@ export function createThemeScripts({ context, settings = {} }) {
     function unmountNativeControls() {
         nativeImport?.removeEventListener('click', onNativeImport, true);
         nativeImport = undefined;
+        nativeCreate?.removeEventListener('click', onNativeCreate, true);
+        nativeCreate = undefined;
         importMenu.destroy();
         for (const node of worldbookUi) node.classList.remove('bs-theme-script-worldbook');
         worldbookUi.clear();
     }
-
-    picker.onchange = () => {
-        selectedTheme = picker.value;
-        closeEditor();
-        status.textContent = '';
-        refresh();
-    };
 
     function queueRefresh() {
         if (queued || disposed) return;
@@ -443,12 +417,10 @@ export function createThemeScripts({ context, settings = {} }) {
             const heading = makeElement('div', { className: 'bs-theme-script-heading' });
             const headingText = makeElement('div');
             const toggle = makeElement('div', { className: 'bs-theme-script-switch' });
-            headingText.append(title, description);
+            headingText.append(title);
             toggle.append(themeToggle, themeSwitch);
             heading.append(headingText, toggle);
-            const actions = makeElement('div', { className: 'bs-theme-script-actions' });
-            actions.append(add, importButton);
-            section.append(heading, picker, actions, list, editor, files, status);
+            section.append(heading, list, editor, files, status);
         }
         const anchor = presetList.parentElement;
         if (section.previousElementSibling !== anchor) anchor.after(section);
