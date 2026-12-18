@@ -400,26 +400,100 @@ body.bs-pc-protect #chat .mes .mes_text :is(button,input,textarea,select,[conten
     display: none !important;
 }
 
+/* Match native helper rows and controls while following the active theme colors. */
+.bs-theme-scripts-mounted #tavern_helper .bs-theme-script-worldbook,
+.bs-theme-scripts-mounted #tavern_helper div:has(> [data-container-type="worldbook"]),
+.bs-theme-scripts-mounted #tavern_helper div:has(+ div > [data-container-type="worldbook"]),
+.TH-popup .bs-theme-script-worldbook-target,
+.TH-popup .bs-theme-script-import-picker[hidden] {
+    display: none !important;
+}
+
 #tavern_helper .bs-theme-scripts {
     display: grid;
     gap: 8px;
     min-width: 0;
-    padding: 8px 0;
-    border-block-start: 1px solid var(--SmartThemeBorderColor);
+    margin-block-start: 5px;
+    padding-block: 11px 5px;
+    border-block-start: 1px solid var(--grey5050a, var(--SmartThemeBorderColor));
 }
 
+#tavern_helper .bs-theme-script-heading,
 #tavern_helper .bs-theme-script-actions,
-#tavern_helper .bs-theme-script-row,
-#tavern_helper .bs-theme-script-toggle {
+#tavern_helper .bs-theme-script-row-actions {
     display: flex;
     align-items: center;
-    flex-wrap: wrap;
-    gap: 6px;
+    gap: 5px;
 }
 
-#tavern_helper .bs-theme-script-actions select {
-    flex: 1 1 10rem;
+#tavern_helper .bs-theme-script-heading {
+    justify-content: space-between;
+}
+
+#tavern_helper .bs-theme-script-heading > div:first-child {
     min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+#tavern_helper .bs-theme-script-switch {
+    position: relative;
+    flex: 0 0 1.65em;
+    height: .86em;
+}
+
+#tavern_helper .bs-theme-script-switch-track {
+    position: absolute;
+    inset: 0;
+    display: block;
+    margin: 0;
+    cursor: pointer;
+    border-radius: 99px;
+    background: var(--grey70, #c7c9cc);
+}
+
+#tavern_helper .bs-theme-script-switch-track::after {
+    content: "";
+    position: absolute;
+    inset: 50% auto auto .12em;
+    height: .62em;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    transform: translateY(-50%);
+    background: white;
+}
+
+#tavern_helper .bs-theme-script-switch input:checked + label {
+    background: var(--SmartThemeQuoteColor);
+}
+
+#tavern_helper .bs-theme-script-switch input:checked + label::after {
+    inset-inline-start: auto;
+    inset-inline-end: .12em;
+}
+
+#tavern_helper .bs-theme-script-switch input:focus-visible + label {
+    outline: 2px solid var(--SmartThemeQuoteColor);
+    outline-offset: 2px;
+}
+
+#tavern_helper .bs-theme-script-switch input:disabled + label {
+    opacity: .5;
+    cursor: default;
+}
+
+#tavern_helper .bs-theme-scripts > select,
+.TH-popup .bs-theme-script-import-picker {
+    width: 100%;
+    min-width: 0;
+    margin: 0;
+}
+
+.TH-popup .bs-theme-script-import-picker {
+    max-width: min(64vw, 290px);
+}
+
+#tavern_helper .bs-theme-script-actions {
+    flex-wrap: wrap;
 }
 
 #tavern_helper .bs-theme-scripts .menu_button {
@@ -431,7 +505,7 @@ body.bs-pc-protect #chat .mes .mes_text :is(button,input,textarea,select,[conten
 #tavern_helper .bs-theme-script-list,
 #tavern_helper .bs-theme-script-editor {
     display: grid;
-    gap: 6px;
+    gap: 5px;
 }
 
 #tavern_helper .bs-theme-scripts [hidden] {
@@ -439,18 +513,42 @@ body.bs-pc-protect #chat .mes .mes_text :is(button,input,textarea,select,[conten
 }
 
 #tavern_helper .bs-theme-script-row {
-    padding: 4px 0;
-}
-
-#tavern_helper .bs-theme-script-toggle {
-    flex: 1 1 10rem;
-    flex-wrap: nowrap;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 5px;
     min-width: 0;
-    overflow-wrap: anywhere;
+    padding: 5px;
+    border: 1px solid var(--SmartThemeBorderColor);
+    border-radius: 10px;
+    background: var(--SmartThemeBlurTintColor);
 }
 
-#tavern_helper .bs-theme-script-toggle input {
-    flex: 0 0 auto;
+#tavern_helper .bs-theme-script-name {
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+#tavern_helper .bs-theme-script-row .bs-theme-script-icon {
+    display: inline-grid;
+    place-items: center;
+    min-width: 25px;
+    min-height: 28px;
+    padding: 4px;
+}
+
+#tavern_helper .bs-theme-script-row [role="switch"] {
+    color: var(--SmartThemeBodyColor);
+    opacity: 1;
+}
+
+#tavern_helper .bs-theme-script-details {
+    grid-column: 1 / -1;
+    padding: 5px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
 }
 
 #tavern_helper .bs-theme-script-editor input,

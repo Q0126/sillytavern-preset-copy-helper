@@ -1,11 +1,11 @@
-import { createChatNavigation } from './chat-navigation.js?v=1.14.0';
-import { createThemeScripts } from './theme-scripts.js?v=1.14.0';
-import { createThemeGallery } from './theme-gallery.js?v=1.14.0';
-import { createPresetTools } from './preset-tools.js?v=1.14.0';
-import { createWorldbookTools } from './worldbook-tools.js?v=1.14.0';
+import { createChatNavigation } from './chat-navigation.js?v=1.14.1';
+import { createThemeScripts } from './theme-scripts.js?v=1.14.1';
+import { createThemeGallery } from './theme-gallery.js?v=1.14.1';
+import { createPresetTools } from './preset-tools.js?v=1.14.1';
+import { createWorldbookTools } from './worldbook-tools.js?v=1.14.1';
 // SillyTavern UI extension. Data changes require explicit management actions.
 const KEY = 'baishui_preset_copy';
-const VERSION = '1.14.0';
+const VERSION = '1.14.1';
 const defaults = { search: true, protect: true, themeGallery: true, worldBooks: true, chatNavigation: true };
 const LIST = '[id$="prompt_manager_list"]';
 const BODY = '#chat .mes .mes_text';
@@ -133,7 +133,7 @@ function init() {
     delete settings.buttons;
     presetTools = createPresetTools({ context:ctx, settings, onRefresh:queueRefresh });
     worldbookTools = createWorldbookTools({ context:ctx, settings, onRefresh:queueRefresh });
-    themeScripts = createThemeScripts({ context:ctx });
+    themeScripts = createThemeScripts({ context:ctx, settings });
     themeGallery = createThemeGallery({ context:ctx, settings, onSave:() => ctx.saveSettingsDebounced?.() });
     chatNavigation = createChatNavigation({ context:ctx, settings });
     applySettings(); mountSettings(); refresh(); themeScripts.refresh();

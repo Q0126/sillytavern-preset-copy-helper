@@ -1,3 +1,5 @@
+import { createThemeImportMenu } from './theme-script-import.js?v=1.14.1';
+
 const GLOBAL = { type: 'global' };
 const FOLDER_PREFIX = 'baishui-theme-scripts-';
 const GLOBAL_LIST = '#tavern_helper [data-container-type="global"]';
@@ -21,6 +23,30 @@ function makeElement(tag, props = {}, text) {
 
 function button(text, onclick) {
     return makeElement('button', { type: 'button', className: 'menu_button', onclick }, text);
+}
+
+function icon(name) {
+    return makeElement('i', { className: `fa-solid ${name}`, ariaHidden: 'true' });
+}
+
+function toolButton(label, glyph, action, hasText = false) {
+    const control = button('', action);
+    control.classList.add('interactable', hasText ? 'menu_button_icon' : 'bs-theme-script-icon');
+    control.title = label;
+    control.setAttribute('aria-label', label);
+    control.append(icon(glyph));
+    if (hasText) control.append(makeElement('small', {}, label));
+    return control;
+}
+
+function exportScript(script) {
+    const file = structuredClone(script);
+    if (file.export_with?.data === false) file.data = {};
+    if (file.export_with?.button === false) file.button.buttons = [];
+    const url = URL.createObjectURL(new Blob([JSON.stringify(file, null, 2)], { type: 'application/json' }));
+    const filename = script.name.replace(/[<>:"/\\|?*]/g, '_');
+    makeElement('a', { href: url, download: `酒馆助手脚本-${filename}.json` }).click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 function importScript(script, filename) {
@@ -59,11 +85,16 @@ async function readImport(file) {
     return [importScript(parsed, filename)];
 }
 
-export function createThemeScripts({ context }) {
+export function createThemeScripts({ context, settings = {} }) {
     let nativeSelect, optionObserver, section, selectedTheme, lastView;
     let queued = false, disposed = false;
-    let globalToggle;
-    const title = makeElement('strong', {}, '美化脚本');
+    let globalToggle, nativeImport, pendingImportTheme;
+    let preferThemeImport = false;
+    const worldbookUi = new Set();
+    const title = makeElement('div', { className: 'font-bold' }, '美化脚本');
+    const description = makeElement('div', { className: 'mt-0.25 th-text-sm opacity-70' });
+    const themeToggle = makeElement('input', { id: 'bs-theme-scripts-enabled', type: 'checkbox', className: 'peer sr-only', ariaLabel: '启用这套美化的脚本' });
+    const themeSwitch = makeElement('label', { htmlFor: themeToggle.id, title: '启用这套美化的脚本', className: 'bs-theme-script-switch-track' });
     const picker = makeElement('select', { className: 'text_pole', ariaLabel: '绑定的美化' });
     const list = makeElement('div', { className: 'bs-theme-script-list' });
     const status = makeElement('small', { role: 'status', className: 'bs-theme-script-status' });
@@ -77,8 +108,42 @@ export function createThemeScripts({ context }) {
     const editActions = makeElement('div', { className: 'bs-theme-script-actions' });
     editActions.append(makeElement('button', { type: 'submit', className: 'menu_button' }, '保存脚本'), button('取消', closeEditor));
     editor.append(editActions);
-    const add = button('新建脚本', () => openEditor());
-    const importButton = button('导入脚本', () => files.click());
+    const add = toolButton('+ 脚本', 'fa-scroll', () => openEditor(), true);
+    const importButton = toolButton('导入', 'fa-file-import', () => {
+        if (!nativeImport) {
+            pickFiles(selectedTheme);
+            return;
+        }
+        preferThemeImport = true;
+        nativeImport.click();
+    }, true);
+    const importMenu = createThemeImportMenu({ getThemes, getSelectedTheme: () => selectedTheme, pickFiles });
+
+    function getThemes() {
+        return new Map(Array.from(nativeSelect?.options ?? [])
+            .filter(option => option.value && !option.disabled)
+            .map(option => [option.value, option.textContent || option.value]));
+    }
+
+    function pickFiles(theme) {
+        if (!theme || disposed) return;
+        pendingImportTheme = theme;
+        files.value = '';
+        files.click();
+    }
+
+    function pausedThemes() {
+        return Array.isArray(settings.pausedThemeScripts) ? settings.pausedThemeScripts : [];
+    }
+
+    themeToggle.onchange = () => {
+        if (!selectedTheme) return;
+        const paused = pausedThemes().filter(name => name !== selectedTheme);
+        if (!themeToggle.checked) paused.push(selectedTheme);
+        settings.pausedThemeScripts = paused;
+        refresh();
+        context.saveSettingsDebounced?.();
+    };
 
     function helper() {
         const api = window.TavernHelper;
@@ -90,9 +155,10 @@ export function createThemeScripts({ context }) {
     }
 
     function applyTheme(trees, theme) {
+        const enabledTheme = pausedThemes().includes(theme) ? null : theme;
         return trees.map(tree => {
-            if (!isThemeFolder(tree) || tree.enabled === (tree.name === theme)) return tree;
-            return { ...tree, enabled: tree.name === theme };
+            if (!isThemeFolder(tree) || tree.enabled === (tree.name === enabledTheme)) return tree;
+            return { ...tree, enabled: tree.name === enabledTheme };
         });
     }
 
@@ -157,7 +223,8 @@ export function createThemeScripts({ context }) {
     };
 
     files.onchange = async () => {
-        const theme = selectedTheme;
+        const theme = pendingImportTheme;
+        pendingImportTheme = undefined;
         const selected = Array.from(files.files);
         files.value = '';
         if (!theme || !selected.length) return;
@@ -173,18 +240,25 @@ export function createThemeScripts({ context }) {
             if (disposed) return;
             const scripts = imported.flat();
             changeScripts(theme, existing => [...existing, ...scripts]);
+            if (selectedTheme !== theme) {
+                selectedTheme = theme;
+                closeEditor();
+                refresh();
+            }
             status.textContent = `已导入 ${scripts.length} 个脚本到「${theme}」，打开各自开关后才会运行`;
+            window.toastr?.success?.(status.textContent);
         } catch (error) {
-            if (!disposed) showError(error);
+            if (!disposed) {
+                showError(error);
+                window.toastr?.error?.(status.textContent);
+            }
         } finally {
             importButton.disabled = false;
         }
     };
 
     function render(trees, active) {
-        const names = new Map(Array.from(nativeSelect?.options ?? [])
-            .filter(option => option.value && !option.disabled)
-            .map(option => [option.value, option.textContent || option.value]));
+        const names = getThemes();
         if (active && !names.has(active)) names.set(active, active);
         for (const tree of trees) {
             if (isThemeFolder(tree) && !names.has(tree.name)) names.set(tree.name, `${tree.name}（美化已不存在）`);
@@ -193,48 +267,79 @@ export function createThemeScripts({ context }) {
         const folder = trees.find(tree => isThemeFolder(tree) && tree.name === selectedTheme);
         const scripts = folder?.scripts ?? [];
         const globalEnabled = globalToggle?.checked !== false;
-        const view = JSON.stringify([Array.from(names), active, selectedTheme, globalEnabled,
+        const themeEnabled = !pausedThemes().includes(selectedTheme);
+        const view = JSON.stringify([Array.from(names), active, selectedTheme, globalEnabled, themeEnabled,
             scripts.map(({ id, name, enabled }) => [id, name, enabled])]);
         if (view === lastView) return;
         lastView = view;
         picker.replaceChildren(...Array.from(names, ([value, label]) =>
-            makeElement('option', { value }, value === active ? `${label}（当前使用）` : label)));
+            makeElement('option', { value }, label)));
+        description.textContent = selectedTheme ? `绑定到美化「${selectedTheme}」${selectedTheme === active ? '（当前使用）' : ''}` : '';
+        themeToggle.checked = Boolean(selectedTheme) && themeEnabled;
+        themeToggle.disabled = !selectedTheme;
         picker.disabled = !selectedTheme;
         picker.value = selectedTheme ?? '';
         add.disabled = !selectedTheme;
         importButton.disabled = !selectedTheme;
         list.replaceChildren();
         if (!scripts.length) {
-            list.append(makeElement('small', {}, selectedTheme ? '这套美化还没有绑定脚本' : '请先在用户设置中保存或导入一套美化'));
+            list.append(makeElement('div', { className: 'text-center opacity-50' }, selectedTheme ? '暂无脚本' : '请先在用户设置中保存或导入一套美化'));
             return;
         }
         const theme = selectedTheme;
         for (const script of scripts) {
             const row = makeElement('div', { className: 'bs-theme-script-row' });
-            const label = makeElement('label', { className: 'bs-theme-script-toggle' });
-            const enabled = makeElement('input', { type: 'checkbox', checked: script.enabled });
-            enabled.setAttribute('aria-label', `启用 ${script.name}`);
-            enabled.onchange = () => {
+            const name = makeElement('div', { className: 'bs-theme-script-name', title: script.name }, script.name);
+            name.classList.toggle('opacity-50', !(globalEnabled && themeEnabled && selectedTheme === active && script.enabled));
+            const actions = makeElement('div', { className: 'bs-theme-script-row-actions' });
+            const details = makeElement('div', { className: 'bs-theme-script-details', hidden: true });
+            const enabled = toolButton(`启用 ${script.name}`, script.enabled ? 'fa-toggle-on' : 'fa-toggle-off', () => {
+                const position = Array.from(list.children).indexOf(row);
                 try {
-                    changeScripts(theme, items => items.map(item => item.id === script.id ? { ...item, enabled: enabled.checked } : item));
-                    status.textContent = enabled.checked && !globalEnabled ? '已启用，打开酒馆助手的全局脚本总开关后即可运行' : '';
+                    changeScripts(theme, items => items.map(item => item.id === script.id ? { ...item, enabled: !script.enabled } : item));
+                    status.textContent = !script.enabled && !globalEnabled ? '已启用，打开酒馆助手的全局脚本总开关后即可运行' : '';
+                    list.querySelectorAll('button[role="switch"]')[position]?.focus();
                 } catch (error) {
-                    enabled.checked = script.enabled;
                     showError(error);
                 }
-            };
-            label.append(enabled, makeElement('span', {}, script.name));
-            const edit = button('编辑', () => {
+            });
+            enabled.classList.toggle('enabled', script.enabled);
+            enabled.setAttribute('role', 'switch');
+            enabled.setAttribute('aria-checked', String(script.enabled));
+            const info = toolButton('查看作者备注', 'fa-info-circle', () => {
+                const latest = findScript(theme, script.id);
+                const opening = details.hidden || details.dataset.mode !== 'info';
+                details.replaceChildren();
+                if (opening) details.textContent = latest?.info || '未填写作者备注';
+                details.hidden = !opening;
+                details.dataset.mode = 'info';
+                info.setAttribute('aria-expanded', String(opening));
+                more.setAttribute('aria-expanded', 'false');
+            });
+            info.setAttribute('aria-expanded', 'false');
+            const edit = toolButton('编辑脚本', 'fa-pencil', () => {
                 try {
-                    const latest = helper()?.getScriptTrees(GLOBAL).find(tree => isThemeFolder(tree) && tree.name === theme)
-                        ?.scripts.find(item => item.id === script.id);
+                    const latest = findScript(theme, script.id);
                     if (!latest) throw new Error('脚本已被移除');
                     openEditor(latest);
                 } catch (error) {
                     showError(error);
                 }
             });
-            const remove = button('移除', () => {
+            const more = toolButton('更多操作', 'fa-ellipsis-h', () => {
+                const opening = details.hidden || details.dataset.mode !== 'more';
+                details.replaceChildren();
+                if (opening) details.append(toolButton('导出脚本', 'fa-file-export', () => {
+                    const latest = findScript(theme, script.id);
+                    if (latest) exportScript(latest);
+                }, true));
+                details.hidden = !opening;
+                details.dataset.mode = 'more';
+                more.setAttribute('aria-expanded', String(opening));
+                info.setAttribute('aria-expanded', 'false');
+            });
+            more.setAttribute('aria-expanded', 'false');
+            const remove = toolButton('移除脚本', 'fa-trash', () => {
                 if (!window.confirm(`从「${theme}」移除脚本「${script.name}」？`)) return;
                 try {
                     changeScripts(theme, items => items.filter(item => item.id !== script.id));
@@ -244,9 +349,45 @@ export function createThemeScripts({ context }) {
                     showError(error);
                 }
             });
-            row.append(label, edit, remove);
+            actions.append(enabled, info, edit, more, remove);
+            row.append(name, actions, details);
             list.append(row);
         }
+    }
+
+    function findScript(theme, id) {
+        return helper()?.getScriptTrees(GLOBAL).find(tree => isThemeFolder(tree) && tree.name === theme)
+            ?.scripts.find(item => item.id === id);
+    }
+
+    function onNativeImport() {
+        importMenu.start(preferThemeImport);
+        preferThemeImport = false;
+    }
+
+    function mountNativeControls(anchor) {
+        const toolbarImport = anchor.parentElement.firstElementChild?.querySelector('.fa-file-import')?.closest('.menu_button');
+        if (nativeImport !== toolbarImport) {
+            nativeImport?.removeEventListener('click', onNativeImport, true);
+            nativeImport = toolbarImport;
+            nativeImport?.addEventListener('click', onNativeImport, true);
+        }
+        const divider = section.nextElementSibling;
+        const worldbook = divider?.nextElementSibling;
+        if (worldbook?.querySelector(':scope > select.text_pole') && worldbook.firstElementChild?.matches('.font-bold')) {
+            for (const node of [divider, worldbook]) {
+                node.classList.add('bs-theme-script-worldbook');
+                worldbookUi.add(node);
+            }
+        }
+    }
+
+    function unmountNativeControls() {
+        nativeImport?.removeEventListener('click', onNativeImport, true);
+        nativeImport = undefined;
+        importMenu.destroy();
+        for (const node of worldbookUi) node.classList.remove('bs-theme-script-worldbook');
+        worldbookUi.clear();
     }
 
     picker.onchange = () => {
@@ -293,17 +434,25 @@ export function createThemeScripts({ context }) {
         const api = helper();
         if (!api || !globalList || !presetList) {
             section?.remove();
+            unmountNativeControls();
             document.body.classList.remove('bs-theme-scripts-mounted');
             return;
         }
         if (!section) {
             section = makeElement('section', { className: 'bs-theme-scripts', ariaLabel: '美化脚本' });
+            const heading = makeElement('div', { className: 'bs-theme-script-heading' });
+            const headingText = makeElement('div');
+            const toggle = makeElement('div', { className: 'bs-theme-script-switch' });
+            headingText.append(title, description);
+            toggle.append(themeToggle, themeSwitch);
+            heading.append(headingText, toggle);
             const actions = makeElement('div', { className: 'bs-theme-script-actions' });
-            actions.append(picker, add, importButton);
-            section.append(title, actions, list, editor, files, status);
+            actions.append(add, importButton);
+            section.append(heading, picker, actions, list, editor, files, status);
         }
         const anchor = presetList.parentElement;
         if (section.previousElementSibling !== anchor) anchor.after(section);
+        mountNativeControls(anchor);
         document.body.classList.add('bs-theme-scripts-mounted');
         try {
             const active = currentTheme();
@@ -319,6 +468,7 @@ export function createThemeScripts({ context }) {
     function destroy() {
         disposed = true;
         unbind();
+        unmountNativeControls();
         section?.remove();
         document.body.classList.remove('bs-theme-scripts-mounted');
         try {
