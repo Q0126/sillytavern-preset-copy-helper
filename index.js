@@ -1,10 +1,11 @@
-import { createChatNavigation } from './chat-navigation.js?v=1.13.2';
-import { createThemeGallery } from './theme-gallery.js?v=1.13.2';
-import { createPresetTools } from './preset-tools.js?v=1.13.2';
-import { createWorldbookTools } from './worldbook-tools.js?v=1.13.2';
+import { createChatNavigation } from './chat-navigation.js?v=1.14.0';
+import { createThemeScripts } from './theme-scripts.js?v=1.14.0';
+import { createThemeGallery } from './theme-gallery.js?v=1.14.0';
+import { createPresetTools } from './preset-tools.js?v=1.14.0';
+import { createWorldbookTools } from './worldbook-tools.js?v=1.14.0';
 // SillyTavern UI extension. Data changes require explicit management actions.
 const KEY = 'baishui_preset_copy';
-const VERSION = '1.13.2';
+const VERSION = '1.14.0';
 const defaults = { search: true, protect: true, themeGallery: true, worldBooks: true, chatNavigation: true };
 const LIST = '[id$="prompt_manager_list"]';
 const BODY = '#chat .mes .mes_text';
@@ -13,6 +14,7 @@ let ctx, settings, observer, scheduled = false, running = false;
 let presetTools = null;
 let worldbookTools = null;
 let chatNavigation = null;
+let themeScripts = null;
 let themeGallery = null, savedRange = null, touchScroll = null, restoreTimer;
 const listeners = [], subscriptions = [];
 
@@ -131,10 +133,14 @@ function init() {
     delete settings.buttons;
     presetTools = createPresetTools({ context:ctx, settings, onRefresh:queueRefresh });
     worldbookTools = createWorldbookTools({ context:ctx, settings, onRefresh:queueRefresh });
+    themeScripts = createThemeScripts({ context:ctx });
     themeGallery = createThemeGallery({ context:ctx, settings, onSave:() => ctx.saveSettingsDebounced?.() });
     chatNavigation = createChatNavigation({ context:ctx, settings });
-    applySettings(); mountSettings(); refresh();
+    applySettings(); mountSettings(); refresh(); themeScripts.refresh();
+    const scriptAnchors = '#tavern_helper, [data-container-type="global"], [data-container-type="preset"], select#themes';
     observer=new MutationObserver(records=>{
+        if (records.some(record => [...record.addedNodes, ...record.removedNodes].some(node =>
+            node.nodeType === 1 && (node.matches(scriptAnchors) || node.querySelector(scriptAnchors))))) themeScripts?.refresh();
         // Child-list only: filter class/style changes must not trigger a refresh loop.
         if(records.some(r=>r.target.nodeType===1 && !r.target.closest('.bs-pc-search,.bs-preset-modal,.bs-theme-modal,.bs-theme-launch,.bs-world-launch') && !r.target.closest('.mes_text') && (r.target.closest('#completion_prompt_manager,#chat,#UI-presets-block,#WorldInfo') || [...r.addedNodes].some(n=>n.nodeType===1 && (n.matches?.(LIST+',#chat,#completion_prompt_manager,#themes,#UI-presets-block,#settings_preset_openai,#world_editor_select,#world_info') || n.querySelector?.(LIST+',#settings_preset_openai,#world_editor_select,#world_info')))))) queueRefresh();
     });
@@ -155,8 +161,18 @@ function init() {
         }
     },{capture:true,passive:true});
     for(const type of ['pointerup','pointercancel']) listen(document,type,()=>{if(touchScroll){clearTimeout(restoreTimer);restoreTimer=setTimeout(()=>{restoreSelection();touchScroll=null;},180);}},true);
-    const refreshEvents=['CHAT_CHANGED','CHARACTER_MESSAGE_RENDERED','USER_MESSAGE_RENDERED','MESSAGE_EDITED','MESSAGE_SWIPED','GENERATION_ENDED','PRESET_CHANGED','OAI_PRESET_CHANGED_AFTER','SETTINGS_UPDATED','WORLDINFO_UPDATED','WORLDINFO_SETTINGS_UPDATED','CHARACTER_EDITED','CHARACTER_DELETED','CHARACTER_RENAMED','CHARACTER_CREATED'];
+    const refreshEvents=['CHAT_CHANGED','CHARACTER_MESSAGE_RENDERED','USER_MESSAGE_RENDERED','MESSAGE_EDITED','MESSAGE_SWIPED','GENERATION_ENDED','PRESET_CHANGED','OAI_PRESET_CHANGED_AFTER','WORLDINFO_UPDATED','WORLDINFO_SETTINGS_UPDATED','CHARACTER_EDITED','CHARACTER_DELETED','CHARACTER_RENAMED','CHARACTER_CREATED'];
     for(const name of refreshEvents){const type=ctx.eventTypes?.[name] ?? ctx.event_types?.[name];if(type && ctx.eventSource?.on){ctx.eventSource.on(type,queueRefresh);subscriptions.push([type,queueRefresh]);}}
+    for (const name of ['APP_READY', 'SETTINGS_UPDATED']) {
+        const type = ctx.eventTypes?.[name] ?? ctx.event_types?.[name];
+        if (!type || !ctx.eventSource?.on) continue;
+        const syncThemeScripts = () => {
+            themeScripts?.refresh();
+            if (name === 'SETTINGS_UPDATED') queueRefresh();
+        };
+        ctx.eventSource.on(type, syncThemeScripts);
+        subscriptions.push([type, syncThemeScripts]);
+    }
 
 }
 export function onDisable() {
@@ -165,6 +181,7 @@ export function onDisable() {
     for(const remove of listeners.splice(0)) remove();
     for(const [type,fn] of subscriptions.splice(0)) ctx?.eventSource?.removeListener?.(type,fn);
     clearTimeout(restoreTimer);chatNavigation?.destroy();chatNavigation=null;presetTools?.destroy();presetTools=null;worldbookTools?.destroy();worldbookTools=null;themeGallery?.destroy();themeGallery=null;document.body.classList.remove('bs-pc-protect');
+    themeScripts?.destroy();themeScripts=null;
     document.querySelectorAll('.bs-pc-search,.bs-pc-message,#bs-pc-settings').forEach(el=>el.remove());
 }
 export function onEnable() { init(); }

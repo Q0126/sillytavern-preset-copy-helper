@@ -394,3 +394,76 @@ body.bs-pc-protect #chat .mes .mes_text :is(button,input,textarea,select,[conten
 .bs-preset-picker .bs-preset-pane-heading > strong { font-size:22px!important; font-weight:750!important; line-height:1.4!important; }
 .bs-preset-appearance-modal .bs-theme-header > strong { font-size:21px!important; font-weight:750!important; }
 @media(prefers-reduced-motion:reduce) { .bs-preset-fold-icon { transition:none; } }
+
+/* Theme scripts use the helper's own runtime. Hide its backing folders while this UI is mounted. */
+.bs-theme-scripts-mounted #tavern_helper [data-container-type="global"] > div:has(> [data-folder-id^="baishui-theme-scripts-"]) {
+    display: none !important;
+}
+
+#tavern_helper .bs-theme-scripts {
+    display: grid;
+    gap: 8px;
+    min-width: 0;
+    padding: 8px 0;
+    border-block-start: 1px solid var(--SmartThemeBorderColor);
+}
+
+#tavern_helper .bs-theme-script-actions,
+#tavern_helper .bs-theme-script-row,
+#tavern_helper .bs-theme-script-toggle {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+#tavern_helper .bs-theme-script-actions select {
+    flex: 1 1 10rem;
+    min-width: 0;
+}
+
+#tavern_helper .bs-theme-scripts .menu_button {
+    width: auto;
+    white-space: nowrap;
+    margin: 0;
+}
+
+#tavern_helper .bs-theme-script-list,
+#tavern_helper .bs-theme-script-editor {
+    display: grid;
+    gap: 6px;
+}
+
+#tavern_helper .bs-theme-scripts [hidden] {
+    display: none !important;
+}
+
+#tavern_helper .bs-theme-script-row {
+    padding: 4px 0;
+}
+
+#tavern_helper .bs-theme-script-toggle {
+    flex: 1 1 10rem;
+    flex-wrap: nowrap;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+#tavern_helper .bs-theme-script-toggle input {
+    flex: 0 0 auto;
+}
+
+#tavern_helper .bs-theme-script-editor input,
+#tavern_helper .bs-theme-script-editor textarea {
+    width: 100%;
+    box-sizing: border-box;
+}
+
+#tavern_helper .bs-theme-script-editor textarea {
+    font-family: monospace;
+    resize: vertical;
+}
+
+#tavern_helper .bs-theme-script-status:empty {
+    display: none;
+}
