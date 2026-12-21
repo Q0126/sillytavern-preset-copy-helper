@@ -1,12 +1,13 @@
-import { createChatNavigation } from './chat-navigation.js?v=1.14.2';
-import { createThemeScripts } from './theme-scripts.js?v=1.14.2';
-import { createThemeGallery } from './theme-gallery.js?v=1.14.2';
-import { createPresetTools } from './preset-tools.js?v=1.14.2';
-import { createWorldbookTools } from './worldbook-tools.js?v=1.14.2';
+import { createChatNavigation } from './chat-navigation.js?v=1.15.0';
+import { createThemeScripts } from './theme-scripts.js?v=1.15.0';
+import { createThemeGallery } from './theme-gallery.js?v=1.15.0';
+import { createPresetTools } from './preset-tools.js?v=1.15.0';
+import { createWorldbookTools } from './worldbook-tools.js?v=1.15.0';
+import { createRegexRefreshGuard } from './regex-refresh-guard.js?v=1.15.0';
 // SillyTavern UI extension. Data changes require explicit management actions.
 const KEY = 'baishui_preset_copy';
-const VERSION = '1.14.2';
-const defaults = { search: true, protect: true, themeGallery: true, worldBooks: true, chatNavigation: true };
+const VERSION = '1.15.0';
+const defaults = { search: true, protect: true, themeGallery: true, worldBooks: true, chatNavigation: true, regexRefresh: true };
 const LIST = '[id$="prompt_manager_list"]';
 const BODY = '#chat .mes .mes_text';
 const EXCLUDE = 'script,style,button,input,textarea,select,iframe,svg,[hidden],[contenteditable="true"],.code-copy,.copy-code-button,.bs-pc-message';
@@ -14,6 +15,7 @@ let ctx, settings, observer, scheduled = false, running = false;
 let presetTools = null;
 let worldbookTools = null;
 let chatNavigation = null;
+let regexRefreshGuard = null;
 let themeScripts = null;
 let themeGallery = null, savedRange = null, touchScroll = null, restoreTimer;
 const listeners = [], subscriptions = [];
@@ -94,7 +96,7 @@ function restoreSelection() {
     sel.addRange(savedRange.cloneRange());
 }
 
-function applySettings() { document.body.classList.toggle('bs-pc-protect', settings.protect); }
+function applySettings() { document.body.classList.toggle('bs-pc-protect', settings.protect); void regexRefreshGuard?.refresh(); }
 function mountSettings() {
     const host = document.querySelector('#extensions_settings2, #extensions_settings');
     if (!host) return;
@@ -114,7 +116,7 @@ function mountSettings() {
     header.addEventListener('keydown', event => {
         if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); header.click(); }
     });
-    for(const [key,label] of [['search','预设管理与滑条防误触'],['worldBooks','世界书管理'],['chatNavigation','QR 聊天导航'],['protect','正文复制保护与滚动选区保留'],['themeGallery','美化预览、标签与搜索']]) {
+    for(const [key,label] of [['search','预设管理与滑条防误触'],['worldBooks','世界书管理'],['chatNavigation','QR 聊天导航'],['regexRefresh','减少 API 切换与正则重复重载'],['protect','正文复制保护与滚动选区保留'],['themeGallery','美化预览、标签与搜索']]) {
         const line=element('label', { className:'checkbox_label' }); const input=element('input',{type:'checkbox',checked:settings[key]});
         input.onchange=()=>{settings[key]=input.checked;save();}; line.append(input,element('span', {}, label)); content.append(line);
     }
@@ -136,6 +138,7 @@ function init() {
     themeScripts = createThemeScripts({ context:ctx, settings });
     themeGallery = createThemeGallery({ context:ctx, settings, onSave:() => ctx.saveSettingsDebounced?.() });
     chatNavigation = createChatNavigation({ context:ctx, settings });
+    regexRefreshGuard = createRegexRefreshGuard({ context:ctx, settings });
     applySettings(); mountSettings(); refresh(); themeScripts.refresh();
     const scriptAnchors = '#tavern_helper, [data-container-type="global"], [data-container-type="preset"], select#themes';
     observer=new MutationObserver(records=>{
@@ -182,6 +185,7 @@ export function onDisable() {
     for(const [type,fn] of subscriptions.splice(0)) ctx?.eventSource?.removeListener?.(type,fn);
     clearTimeout(restoreTimer);chatNavigation?.destroy();chatNavigation=null;presetTools?.destroy();presetTools=null;worldbookTools?.destroy();worldbookTools=null;themeGallery?.destroy();themeGallery=null;document.body.classList.remove('bs-pc-protect');
     themeScripts?.destroy();themeScripts=null;
+    regexRefreshGuard?.destroy();regexRefreshGuard=null;
     document.querySelectorAll('.bs-pc-search,.bs-pc-message,#bs-pc-settings').forEach(el=>el.remove());
 }
 export function onEnable() { init(); }

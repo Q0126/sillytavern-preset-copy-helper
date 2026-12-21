@@ -51,6 +51,7 @@ async function main(){
     assert.equal(d.querySelectorAll('#bs-pc-settings').length,1);assert.equal(panel.dataset.version,manifest.version);
     assert.equal(panel.querySelector('.bs-pc-version').textContent,`v${manifest.version}`);
     assert.equal([...panel.querySelectorAll('label')].find(el=>el.textContent==='QR 聊天导航').querySelector('input').checked,true);
+    assert.equal([...panel.querySelectorAll('label')].find(el=>el.textContent==='减少 API 切换与正则重复重载').querySelector('input').checked,true);
     assert.match(panel.textContent,/预设管理与滑条防误触/);assert.doesNotMatch(panel.textContent,/预设搜索、批量管理与角色方案/);
     const range=d.querySelector('#temp_openai'),number=d.querySelector('#temp_counter_openai');
     assert.equal(d.querySelector('.bs-preset-default').textContent,'默认 0.70');assert.equal(number.value,'0.70');assert.equal(range.hasAttribute('inert'),true);assert.equal(w.getComputedStyle(range).pointerEvents,'none');
