@@ -93,9 +93,9 @@ body.bs-pc-protect #chat .mes .mes_text :is(button,input,textarea,select,[conten
 .bs-theme-code { display:block; width:100%; height:260px; resize:vertical; margin-top:8px; font:12px/1.5 monospace !important; white-space:pre; overflow:auto; }
 .bs-theme-modal .bs-theme-close,.bs-theme-search-row > button { white-space:nowrap; width:auto; min-width:max-content; flex-shrink:0; }
 .bs-css-editor-actions { box-sizing:border-box; display:flex; flex-wrap:wrap; align-items:center; align-self:stretch; flex:0 0 auto; width:100%; min-width:0; gap:8px; margin:8px 0; }
-#bs-css-history-launch,#bs-css-search-launch { display:inline-flex; align-items:center; justify-content:center; margin:0; width:auto!important; min-width:max-content; max-width:none; flex:0 0 auto; min-height:36px; white-space:nowrap!important; writing-mode:horizontal-tb!important; }
+#bs-css-history-launch,#bs-css-search-launch,#bs-topbar-fix-launch { display:inline-flex; align-items:center; justify-content:center; margin:0; width:auto!important; min-width:max-content; max-width:none; flex:0 0 auto; min-height:36px; white-space:nowrap!important; writing-mode:horizontal-tb!important; }
 .bs-css-search { box-sizing:border-box; display:flex; flex-direction:column; width:100%; min-width:0; flex:none; gap:8px; padding:10px; margin:8px 0; border:1px solid var(--SmartThemeBorderColor,#7775); border-radius:8px; }
-.bs-css-search[hidden],.bs-css-editor-actions[hidden],#bs-css-search-launch[hidden] { display:none!important; }
+.bs-css-search[hidden],.bs-css-editor-actions[hidden],#bs-css-search-launch[hidden],#bs-topbar-fix-launch[hidden] { display:none!important; }
 .bs-css-search .text_pole { width:100%; min-width:0; margin:0; }
 .bs-css-search-count { opacity:.75; }
 .bs-css-search-snippet { white-space:pre-wrap; overflow-wrap:anywhere; max-height:5em; overflow:auto; font:12px/1.5 monospace; }
@@ -244,8 +244,8 @@ body.bs-pc-protect #chat .mes .mes_text :is(button,input,textarea,select,[conten
 .bs-chat-nav-result > strong { font-size:12px; }
 .bs-chat-nav-result > span { white-space:pre-wrap; line-height:1.5; opacity:.8; }
 .bs-chat-nav-result:focus-visible { outline:2px solid var(--SmartThemeQuoteColor,currentColor); outline-offset:-2px; }
-.bs-chat-nav-settings { display:flex; align-items:start; flex-direction:column; gap:4px; padding:4px 0; }
-.bs-chat-nav-settings > small { font-size:11px; opacity:.7; }
+.bs-chat-nav-settings,.bs-topbar-fix-settings { display:flex; align-items:start; flex-direction:column; gap:4px; padding:4px 0; }
+.bs-chat-nav-settings > small,.bs-topbar-fix-settings > small { font-size:11px; opacity:.7; }
 
 /* Folder bars remain distinct from preset rows, including themed typography. */
 .bs-preset-picker .bs-preset-group { margin:0 0 12px; border:1px solid var(--SmartThemeBorderColor,#7774); border-radius:10px; overflow:hidden; }
@@ -376,7 +376,7 @@ body.bs-pc-protect #chat .mes .mes_text :is(button,input,textarea,select,[conten
 @media(max-height:560px) { .bs-preset-grouping > .bs-preset-library { min-height:140px; flex:none; height:40dvh; } }
 
 /* Explicit horizontal sizing avoids narrow theme button rules in settings. */
-.bs-chat-nav-settings > .menu_button { display:inline-flex!important; align-items:center; justify-content:center; flex:none; width:auto!important; min-width:max-content!important; max-width:100%; min-height:32px; margin:0; padding:5px 10px; font-size:13px!important; line-height:20px!important; white-space:nowrap!important; word-break:keep-all!important; overflow-wrap:normal!important; writing-mode:horizontal-tb!important; }
+.bs-chat-nav-settings > .menu_button,.bs-topbar-fix-settings > .menu_button { display:inline-flex!important; align-items:center; justify-content:center; flex:none; width:auto!important; min-width:max-content!important; max-width:100%; min-height:32px; margin:0; padding:5px 10px; font-size:13px!important; line-height:20px!important; white-space:nowrap!important; word-break:keep-all!important; overflow-wrap:normal!important; writing-mode:horizontal-tb!important; }
 .bs-chat-nav-scope { display:grid; grid-template-columns:minmax(0,1fr) 10px minmax(0,1fr) auto; align-items:end; gap:6px; margin:0 0 10px; flex:none; }
 .bs-chat-nav-scope > label { display:flex; flex-direction:column; gap:4px; min-width:0; }
 .bs-chat-nav-scope > label > span { font-size:11px!important; line-height:1.4!important; opacity:.6; }
