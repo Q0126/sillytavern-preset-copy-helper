@@ -4,7 +4,6 @@
 const STYLE_ID = 'bs-topbar-fix-style';
 const ATTR = 'data-bs-topbar-fix';
 const TOPBAR = '#top-settings-holder';
-const ICON_SELECTOR = '#top-settings-holder .drawer-icon';
 const HIGH_SPEC_ICON = '#top-settings-holder#top-settings-holder .drawer-icon';
 
 const SLOT_BRIDGES = [
@@ -103,47 +102,24 @@ ${HIGH_SPEC_ICON}[${ATTR}="bridge"] {
     background-size: contain !important;
     background-position: center !important;
     background-repeat: no-repeat !important;
-    display: block !important;
-    visibility: visible !important;
-    opacity: 1 !important;
-    min-width: 20px;
-    min-height: 20px;
-}
-${HIGH_SPEC_ICON}[${ATTR}="bridge"]::before,
-${HIGH_SPEC_ICON}[${ATTR}="bridge"]::after {
-    content: none !important;
-    display: none !important;
-}
-${HIGH_SPEC_ICON}[${ATTR}="glyph"] {
-    background-image: none !important;
-    display: flex !important;
-    align-items: center !important;
-    justify-content: center !important;
-    visibility: visible !important;
-    opacity: 1 !important;
-    font-size: var(--bs-topbar-size, 20px) !important;
-    color: var(--bs-topbar-color, var(--SmartThemeBodyColor, currentColor)) !important;
     min-width: 20px;
     min-height: 20px;
 }
 ${HIGH_SPEC_ICON}[${ATTR}="glyph"]::before {
-    content: var(--bs-topbar-glyph, "\\f013") !important;
+    content: var(--bs-topbar-glyph) !important;
     font-family: var(--bs-topbar-font-family, "Font Awesome 6 Free", "Font Awesome 5 Free", FontAwesome) !important;
     font-weight: var(--bs-topbar-font-weight, 900) !important;
     font-style: normal !important;
-    font-size: inherit !important;
+    font-size: var(--bs-topbar-size, 20px) !important;
     line-height: 1 !important;
     display: inline-block !important;
-    visibility: visible !important;
-    opacity: 1 !important;
-    color: inherit !important;
+    color: var(--bs-topbar-color, var(--SmartThemeBodyColor, currentColor)) !important;
 }
 `;
 
 function extractUrls(value) {
-    if (!value || value === 'none') return [];
-    return [...String(value).matchAll(/url\(\s*["']?([^"')]+)["']?\s*\)/gi)]
-        .map(m => m[1]?.trim())
+    return [...String(value ?? '').matchAll(/url\(\s*(?:"([^"]*)"|'([^']*)'|([^)]*))\s*\)/gi)]
+        .map(match => (match[1] ?? match[2] ?? match[3]).trim())
         .filter(Boolean);
 }
 
@@ -174,6 +150,15 @@ function hasVisiblePseudoGlyph(pseudo) {
     return content.replace(/^["']|["']$/g, '').length > 0;
 }
 
+function isHidden(style) {
+    return style.display === 'none'
+        || ['hidden', 'collapse'].includes(style.visibility)
+        || Number.parseFloat(style.opacity) === 0
+        || style.contentVisibility === 'hidden'
+        || /^inset\(50%(?:\s|\))/.test(style.clipPath)
+        || style.transform?.startsWith('matrix(0, 0, 0, 0,');
+}
+
 function hasMask(style) {
     const mask = style.maskImage || style.webkitMaskImage || '';
     return Boolean(mask && mask !== 'none');
@@ -182,15 +167,20 @@ function hasMask(style) {
 export function createTopbarIconFix({ settings, onSave = () => {} }) {
     if (typeof settings.topbarIconFix !== 'boolean') settings.topbarIconFix = true;
     let disposed = false, editorButton = null, settingsToggle = null, settingsBox = null;
-    let styleNode = null, scanTimer = 0, topbarObserver = null, styleObserver = null;
-    const imageState = new Map();
+    let styleNode = null, scanFrame = 0, manualTheme = null;
+    let topbar = null, customStyle = null, scanObserver = null, replaceObserver = null;
+    let autoWasEnabled = settings.topbarIconFix !== false;
+    const imageState = new Map(), patchedIcons = new Map();
     let glyphCache = null;
 
-    const enabled = () => !disposed && settings.topbarIconFix !== false;
+    const themeName = () => document.getElementById('themes')?.value ?? '';
+    let selectedTheme = themeName();
+    const enabled = () => !disposed && (settings.topbarIconFix !== false || manualTheme === selectedTheme);
+    const emptyResult = () => ({ fixed: 0, bridged: 0, fallback: 0 });
 
     function ensureStyle() {
         if (!styleNode?.isConnected) {
-            styleNode = document.getElementById(STYLE_ID) ?? document.createElement('style');
+            styleNode = document.createElement('style');
             styleNode.id = STYLE_ID;
             styleNode.textContent = FALLBACK_CSS;
             document.head.append(styleNode);
@@ -198,16 +188,38 @@ export function createTopbarIconFix({ settings, onSave = () => {} }) {
     }
 
     function clearIconPatch(icon) {
+        const patch = patchedIcons.get(icon);
+        if (!patch) return;
         icon.removeAttribute(ATTR);
-        for (const prop of ['--bs-topbar-bridge-img', '--bs-topbar-glyph', '--bs-topbar-size', '--bs-topbar-color', '--bs-topbar-font-family', '--bs-topbar-font-weight']) {
-            icon.style.removeProperty(prop);
-        }
+        for (const prop of Object.keys(patch.props)) icon.style.removeProperty(prop);
+        patchedIcons.delete(icon);
+    }
+
+    function applyIconPatch(icon, type, props) {
+        const previous = patchedIcons.get(icon);
+        if (previous?.type === type && JSON.stringify(previous.props) === JSON.stringify(props)
+            && icon.getAttribute(ATTR) === type
+            && Object.entries(props).every(([prop, value]) => icon.style.getPropertyValue(prop) === value)) return;
+        clearIconPatch(icon);
+        for (const [prop, value] of Object.entries(props)) icon.style.setProperty(prop, value);
+        icon.setAttribute(ATTR, type);
+        patchedIcons.set(icon, { type, props });
     }
 
     function clearAllPatches() {
-        document.querySelectorAll(`${ICON_SELECTOR}[${ATTR}]`).forEach(clearIconPatch);
+        for (const icon of patchedIcons.keys()) clearIconPatch(icon);
         styleNode?.remove();
         styleNode = null;
+        scanObserver?.takeRecords();
+    }
+
+    function syncTheme() {
+        const current = themeName();
+        if (selectedTheme === current) return false;
+        selectedTheme = current;
+        manualTheme = null;
+        clearAllPatches();
+        return true;
     }
 
     function buildGlyphMap() {
@@ -240,16 +252,14 @@ export function createTopbarIconFix({ settings, onSave = () => {} }) {
             const found = map.get(cls) ?? FALLBACK_GLYPHS[cls];
             if (found) return found;
         }
-        return '"\\f013"';
+        return null;
     }
 
     function probeImage(url) {
-        if (/^data:/i.test(url)) return 'ok';
         const state = imageState.get(url);
         if (state) return state;
         imageState.set(url, 'loading');
         const img = new Image();
-        img.referrerPolicy = 'no-referrer';
         img.onload = () => {
             imageState.set(url, img.naturalWidth > 0 ? 'ok' : 'error');
             scheduleScan();
@@ -262,181 +272,254 @@ export function createTopbarIconFix({ settings, onSave = () => {} }) {
         return 'loading';
     }
 
-    function collectUrlsFromElement(el) {
-        if (!el) return [];
-        const s = getComputedStyle(el), b = getComputedStyle(el, '::before'), a = getComputedStyle(el, '::after');
-        return [
-            ...extractUrls(s.backgroundImage),
-            ...extractUrls(b.backgroundImage),
-            ...extractUrls(a.backgroundImage),
-            ...extractUrls(b.content),
-            ...extractUrls(a.content),
-        ];
+    function readVisuals(el) {
+        const styles = [getComputedStyle(el), getComputedStyle(el, '::before'), getComputedStyle(el, '::after')];
+        const visibleStyles = styles.filter(style => !isHidden(style));
+        const urls = visibleStyles.flatMap(style => [...extractUrls(style.backgroundImage), ...extractUrls(style.content)]);
+        return { styles, urls, masked: visibleStyles.some(hasMask) };
     }
 
-    function buildParentUrlCounts(icons) {
-        const counts = new Map();
-        const seenNodes = new Set();
-        for (const icon of icons) {
-            for (const parent of [icon.closest('.drawer-toggle'), icon.closest('.drawer')]) {
-                if (!parent || seenNodes.has(parent)) continue;
-                seenNodes.add(parent);
-                for (const url of new Set(collectUrlsFromElement(parent))) {
-                    counts.set(url, (counts.get(url) ?? 0) + 1);
-                }
-            }
-        }
-        return counts;
+    function parentsForIcon(icon) {
+        return [...new Set([icon.closest('.drawer-toggle'), icon.closest('.drawer')])].filter(node => node && node !== icon);
     }
 
     function hasVisibleChildGraphic(icon, iconStyle) {
-        if ([...icon.childNodes].some(n => n.nodeType === 3 && n.textContent.trim().length > 0)) {
-            if (iconStyle.visibility !== 'hidden' && parseFloat(iconStyle.opacity) > 0 && parseFloat(iconStyle.fontSize) > 0 && !isTransparentColor(iconStyle.color)) {
-                return true;
+        if (parseFloat(iconStyle.fontSize) > 0 && !isTransparentColor(iconStyle.color)
+            && [...icon.childNodes].some(node => node.nodeType === 3 && node.textContent.trim())) return true;
+        return [...icon.children].some(child => {
+            if (isHidden(getComputedStyle(child))) return false;
+            if (['svg', 'img', 'canvas'].includes(child.localName)) return true;
+            const other = readVisuals(child);
+            return other.masked || other.urls.length || other.styles.slice(1).some(hasVisiblePseudoGlyph);
+        });
+    }
+
+    function activeRules(sheet) {
+        if (!sheet || sheet.disabled) return [];
+        let rules;
+        try { rules = sheet.cssRules; } catch { return []; }
+        const walk = list => [...(list ?? [])].flatMap(rule => {
+            switch (rule.constructor.name) {
+                case 'CSSStyleRule':
+                    return [rule];
+                case 'CSSMediaRule':
+                    return window.matchMedia(rule.media.mediaText).matches ? walk(rule.cssRules) : [];
+                case 'CSSSupportsRule':
+                    return CSS.supports(rule.conditionText) ? walk(rule.cssRules) : [];
+                case 'CSSLayerBlockRule':
+                    return walk(rule.cssRules);
+                case 'CSSImportRule':
+                    if (rule.supportsText && !CSS.supports(rule.supportsText)) return [];
+                    return window.matchMedia(rule.media.mediaText || 'all').matches ? activeRules(rule.styleSheet) : [];
+                default:
+                    // Container and scope rules can't be evaluated from a
+                    // selector alone. Leave them to the native cascade.
+                    return [];
+            }
+        });
+        return walk(rules);
+    }
+
+    function matches(el, selector) {
+        try { return el.matches(selector); } catch { return false; }
+    }
+
+    function hidesArtwork(style) {
+        const content = style.getPropertyValue('content').trim();
+        return isHidden(style) || parseFloat(style.fontSize) === 0
+            || (style.color && isTransparentColor(style.color))
+            || ['none', '""', "''"].includes(content)
+            || style.backgroundImage === 'none'
+            || parseFloat(style.width) === 0 || parseFloat(style.height) === 0;
+    }
+
+    function themeIconRules() {
+        return activeRules(customStyle?.sheet).flatMap(rule => rule.selectorText
+            // Complex selector lists are left to the browser's own cascade.
+            .split(/,(?![^()]*\))/)
+            .map(selector => ({
+                selector: selector.trim().replace(/::?(?:before|after)$/i, ''),
+                style: rule.style,
+            })));
+    }
+
+    function slotTokenPattern(tokens) {
+        return new RegExp('(?:' + tokens.map(token => token.replace('.', '\\.')).join('|') + ')(?![\\w-])', 'g');
+    }
+
+    function findLegacyImage(icon, parents, rules) {
+        const slot = SLOT_BRIDGES.find(item => item.match(icon));
+        if (!slot) return '';
+        const slotPattern = slotTokenPattern(slot.legacy);
+        const drawerState = /\.(?:closedIcon|openIcon)(?![\w-])/g;
+        let candidate = '', otherState = '';
+        for (const { selector, style } of rules) {
+            const mentionedSlots = selector.match(slotPattern) ?? [];
+            const targets = [icon, ...parents];
+            if (!mentionedSlots.length && !selector.match(drawerState)) continue;
+            if (targets.some(node => matches(node, selector))) {
+                // A slot-specific rule that hides the icon artwork is intentional.
+                if (hidesArtwork(style)) return '';
+                continue;
+            }
+            const urls = [...extractUrls(style.backgroundImage), ...extractUrls(style.content)];
+            if (!mentionedSlots.length || !urls.length || isHidden(style)
+                || parseFloat(style.width) === 0 || parseFloat(style.height) === 0) continue;
+            // Only bridge explicit top-bar rules or unique drawer IDs. Generic
+            // Font Awesome rules may describe icons elsewhere in the interface.
+            if (!/(?:#top-settings-holder|#top-bar|\.drawer(?:-icon|-toggle)?)(?![\w-])/.test(selector)
+                && !mentionedSlots.some(token => token.startsWith('#'))) continue;
+            if (selector.includes('(') || /[+~]/.test(selector)) continue;
+            // An alias that is already in use belongs to that live button.
+            try { if (topbar.querySelector(selector)) continue; } catch { continue; }
+            for (const token of mentionedSlots) {
+                const selectors = token.startsWith('#') ? ['.drawer-icon', '.drawer-toggle', '.drawer'] : ['.drawer-icon'];
+                for (const current of selectors) {
+                    const projected = selector.replace(slotTokenPattern([token]), current);
+                    if (matches(icon, projected)) candidate = urls[0];
+                    // Some themes only declared artwork for their closed drawer.
+                    // Reuse the known slot image when only that native state differs.
+                    else if (matches(icon, projected.replace(drawerState, ''))) otherState = urls[0];
+                }
             }
         }
-        for (const child of icon.children) {
-            const cs = getComputedStyle(child);
-            if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) === 0) continue;
-            if (['SVG', 'IMG', 'CANVAS'].includes(child.tagName)) return true;
-            const before = getComputedStyle(child, '::before');
-            if (hasVisiblePseudoGlyph(before) || extractUrls(cs.backgroundImage).length) return true;
-        }
-        return false;
+        return candidate || otherState;
     }
 
-    function isIconVisiblyRendered(icon, parentUrlCounts) {
-        const drawer = icon.closest('.drawer');
-        if (drawer && getComputedStyle(drawer).display === 'none') return true;
-        const style = getComputedStyle(icon);
-        if (style.display === 'none') return true;
-        const before = getComputedStyle(icon, '::before');
-        const after = getComputedStyle(icon, '::after');
-
-        if (hasMask(style) || hasMask(before) || hasMask(after)) return true;
-        if (hasVisibleChildGraphic(icon, style)) return true;
-
-        const ownUrls = collectUrlsFromElement(icon);
-        const parentUrls = [icon.closest('.drawer-toggle'), drawer]
-            .flatMap(node => {
-                if (!node) return [];
-                const ns = getComputedStyle(node);
-                if (hasMask(ns)) return ['data:mask'];
-                return collectUrlsFromElement(node).filter(u => (parentUrlCounts.get(u) ?? 0) <= 2);
-            });
-
-        const allUrls = [...ownUrls, ...parentUrls];
-        if (allUrls.length) {
-            const statuses = allUrls.map(probeImage);
-            if (statuses.some(s => s === 'ok' || s === 'loading')) return true;
+    function iconNeedsRepair(icon, parentVisuals, parentCounts, themeRules) {
+        for (let node = icon; node; node = node.parentElement) {
+            const style = getComputedStyle(node);
+            if (node.hidden || isHidden(style)) return null;
+            if ((style.overflowX === 'hidden' || style.overflowX === 'clip') && node.getBoundingClientRect().width < 1) return null;
+            if ((style.overflowY === 'hidden' || style.overflowY === 'clip') && node.getBoundingClientRect().height < 1) return null;
         }
 
-        if (hasVisiblePseudoGlyph(before) || hasVisiblePseudoGlyph(after)) return true;
-        return false;
-    }
+        const visuals = readVisuals(icon);
+        const [style, ...pseudos] = visuals.styles;
+        const parents = parentsForIcon(icon);
+        if (visuals.masked || hasVisibleChildGraphic(icon, style)
+            || parents.some(parent => parentVisuals.get(parent).masked)
+            || pseudos.some(hasVisiblePseudoGlyph)) return null;
 
-    function currentThemeCSS() {
-        return document.querySelector('#customCSS')?.value
-            || document.querySelector('#custom-style')?.textContent
-            || '';
-    }
-
-    function findBridgeImageForIcon(icon, cssText) {
-        if (!cssText) return null;
-        const slot = SLOT_BRIDGES.find(item => item.match(icon));
-        if (!slot) return null;
-        const clean = cssText.replace(/\/\*[\s\S]*?\*\//g, '');
-        const ruleRegex = /([^{}]+)\{([^{}]*)\}/g;
-        let match;
-        while ((match = ruleRegex.exec(clean)) !== null) {
-            const selector = match[1], body = match[2];
-            if (!/background(?:-image)?\s*:/i.test(body)) continue;
-            if (!slot.legacy.some(token => selector.includes(token))) continue;
-            const urls = extractUrls(body).filter(url => imageState.get(url) !== 'error');
-            if (urls.length) return `url(${JSON.stringify(urls[0])})`;
+        const activeUrls = [...visuals.urls, ...parents.flatMap(parent => parentVisuals.get(parent).urls
+            .filter(url => parentCounts.get(url) <= 2))];
+        if (activeUrls.some(url => probeImage(url) !== 'error')) return null;
+        // No guessing for blank slots: only a broken image or a legacy
+        // top-bar image rule shows that the theme meant to place artwork.
+        const bridge = findLegacyImage(icon, parents, themeRules);
+        if (bridge && probeImage(bridge) !== 'error') {
+            return { type: 'bridge', props: { '--bs-topbar-bridge-img': `url(${JSON.stringify(bridge)})` } };
         }
-        return null;
+        // A drawer background can be decorative. Its failure alone is not
+        // evidence that a blank slot should gain a new glyph.
+        if (!visuals.urls.length && !bridge) return null;
+        const [before] = pseudos;
+        if (['hidden', 'collapse'].includes(before.visibility) || parseFloat(before.opacity) === 0) return null;
+
+        const glyph = resolveNativeGlyph(icon, style);
+        if (!glyph) return null;
+        const rawSize = parseFloat(style.fontSize);
+        const props = {
+            '--bs-topbar-glyph': glyph,
+            '--bs-topbar-size': rawSize >= 12 ? `${rawSize}px` : '20px',
+        };
+        if (!isTransparentColor(style.color)) props['--bs-topbar-color'] = style.color;
+        if (icon.matches('.fa-brands,.fab')) {
+            props['--bs-topbar-font-family'] = '"Font Awesome 6 Brands", "Font Awesome 5 Brands", FontAwesome';
+            props['--bs-topbar-font-weight'] = '400';
+        } else if (icon.matches('.fa-regular,.far')) {
+            props['--bs-topbar-font-weight'] = '400';
+        }
+        return { type: 'glyph', props };
     }
 
     function repairNow({ manual = false } = {}) {
-        if (disposed) return { fixed: 0, bridged: 0, fallback: 0 };
-        if (!manual && !enabled()) {
-            clearAllPatches();
-            return { fixed: 0, bridged: 0, fallback: 0 };
-        }
-        const icons = [...document.querySelectorAll(ICON_SELECTOR)];
-        if (!icons.length) return { fixed: 0, bridged: 0, fallback: 0 };
-
-        icons.forEach(clearIconPatch);
-        const parentUrlCounts = buildParentUrlCounts(icons);
-        const cssText = currentThemeCSS();
-        let bridged = 0, fallback = 0;
-
-        for (const icon of icons) {
-            if (isIconVisiblyRendered(icon, parentUrlCounts)) continue;
-            const rawStyle = getComputedStyle(icon);
-            const bridgeUrl = findBridgeImageForIcon(icon, cssText);
-            if (bridgeUrl) {
-                icon.style.setProperty('--bs-topbar-bridge-img', bridgeUrl);
-                icon.setAttribute(ATTR, 'bridge');
-                bridged++;
-            } else {
-                const rawSize = parseFloat(rawStyle.fontSize);
-                const size = Number.isFinite(rawSize) && rawSize >= 12 ? `${rawSize}px` : '20px';
-                const isBrands = icon.classList.contains('fa-brands') || icon.classList.contains('fab');
-                const isRegular = icon.classList.contains('fa-regular') || icon.classList.contains('far');
-                icon.style.setProperty('--bs-topbar-size', size);
-                if (!isTransparentColor(rawStyle.color)) {
-                    icon.style.setProperty('--bs-topbar-color', rawStyle.color);
-                }
-                if (isBrands) {
-                    icon.style.setProperty('--bs-topbar-font-family', '"Font Awesome 6 Brands", "Font Awesome 5 Brands", FontAwesome');
-                    icon.style.setProperty('--bs-topbar-font-weight', '400');
-                } else if (isRegular) {
-                    icon.style.setProperty('--bs-topbar-font-weight', '400');
-                }
-                icon.style.setProperty('--bs-topbar-glyph', resolveNativeGlyph(icon, rawStyle));
-                icon.setAttribute(ATTR, 'glyph');
-                fallback++;
+        if (disposed) return emptyResult();
+        syncTheme();
+        if (manual) manualTheme = selectedTheme;
+        if (!enabled()) return emptyResult();
+        observeTargets();
+        const icons = topbar
+            ? [...topbar.querySelectorAll('.drawer-icon')].filter(icon => !icon.closest('.drawer-content'))
+            : [];
+        const repairs = new Map();
+        // Read the theme with the repair sheet temporarily disabled. Reapply
+        // within this same turn so a second click does not remove the patch.
+        const repairSheet = styleNode?.sheet;
+        if (repairSheet) repairSheet.disabled = true;
+        try {
+            const parentVisuals = new Map(), counts = new Map();
+            for (const node of new Set(icons.flatMap(parentsForIcon))) {
+                const visuals = readVisuals(node);
+                parentVisuals.set(node, visuals);
+                for (const url of new Set(visuals.urls)) counts.set(url, (counts.get(url) ?? 0) + 1);
             }
+            const themeRules = themeIconRules();
+            for (const icon of icons) {
+                const patch = iconNeedsRepair(icon, parentVisuals, counts, themeRules);
+                if (patch) repairs.set(icon, patch);
+            }
+        } finally {
+            if (repairSheet) repairSheet.disabled = false;
         }
 
-        const fixed = bridged + fallback;
-        if (fixed > 0) ensureStyle();
-        else { styleNode?.remove(); styleNode = null; }
+        for (const icon of patchedIcons.keys()) {
+            if (!repairs.has(icon)) clearIconPatch(icon);
+        }
+        if (repairs.size) ensureStyle();
+        let bridged = 0, fallback = 0;
+        for (const [icon, patch] of repairs) {
+            applyIconPatch(icon, patch.type, patch.props);
+            if (patch.type === 'bridge') bridged++;
+            else fallback++;
+        }
+        scanObserver?.takeRecords();
 
         if (manual) {
             const toast = globalThis.toastr;
-            if (fixed > 0) {
-                const parts = [
-                    bridged ? `${bridged} 个补齐原美化贴图` : '',
-                    fallback ? `${fallback} 个恢复原生图标` : '',
-                ].filter(Boolean).join('，');
-                toast?.success?.(`已修复 ${fixed} 个缺失顶栏图标（${parts}）`, '白水水');
-            } else {
-                toast?.info?.('当前顶栏图标均正常显示，无需修复', '白水水');
-            }
+            if (repairs.size) toast?.success?.(`已修复 ${repairs.size} 个顶栏贴图或图标`, '白水水');
+            else toast?.info?.('未发现可修复的顶栏贴图问题，保留主题的隐藏设置', '白水水');
         }
-        return { fixed, bridged, fallback };
+        return { fixed: repairs.size, bridged, fallback };
     }
 
-    function scheduleScan(delay = 80) {
-        if (disposed || !enabled()) return;
-        clearTimeout(scanTimer);
-        scanTimer = setTimeout(() => repairNow({ manual: false }), delay);
+    function scheduleScan() {
+        if (disposed) return;
+        syncTheme();
+        if (!enabled() || scanFrame) return;
+        scanFrame = requestAnimationFrame(() => {
+            scanFrame = 0;
+            repairNow();
+        });
+    }
+
+    const stateEvents = ['click', 'focusin', 'focusout', 'pointerover', 'pointerout', 'transitionend'];
+
+    function onTopbarState(event) {
+        if (event.target.closest?.('.drawer-icon, .drawer-toggle') && !event.target.closest('.drawer-content')) scheduleScan();
     }
 
     function observeTargets() {
-        const topbar = document.querySelector(TOPBAR);
-        if (topbar && !topbarObserver) {
-            topbarObserver = new MutationObserver(() => scheduleScan(60));
-            topbarObserver.observe(topbar, { childList: true, subtree: true });
+        const nextTopbar = document.querySelector(TOPBAR);
+        const nextStyle = document.getElementById('custom-style');
+        if (nextTopbar === topbar && nextStyle === customStyle && scanObserver) return false;
+        scanObserver?.disconnect();
+        for (const event of stateEvents) topbar?.removeEventListener(event, onTopbarState);
+        topbar = nextTopbar;
+        customStyle = nextStyle;
+        scanObserver = new MutationObserver(records => {
+            if (records.some(record => !record.target.closest?.('.drawer-content'))) scheduleScan();
+        });
+        const attributeFilter = ['class', 'style', 'hidden', 'aria-expanded', 'open'];
+        if (topbar) {
+            scanObserver.observe(topbar, { childList: true, subtree: true, attributes: true, attributeFilter });
+            for (let parent = topbar.parentElement; parent; parent = parent.parentElement) {
+                scanObserver.observe(parent, { attributes: true, attributeFilter });
+            }
+            for (const event of stateEvents) topbar.addEventListener(event, onTopbarState);
         }
-        const customStyle = document.getElementById('custom-style');
-        if (customStyle && !styleObserver) {
-            styleObserver = new MutationObserver(() => scheduleScan(100));
-            styleObserver.observe(customStyle, { childList: true, characterData: true, subtree: true });
-        }
+        if (customStyle) scanObserver.observe(customStyle, { childList: true, characterData: true, subtree: true });
+        return true;
     }
 
     function mountSettings() {
@@ -450,6 +533,7 @@ export function createTopbarIconFix({ settings, onSave = () => {} }) {
                 checked: settings.topbarIconFix !== false,
             });
             input.onchange = () => {
+                manualTheme = null;
                 settings.topbarIconFix = input.checked;
                 onSave();
                 refresh();
@@ -475,7 +559,7 @@ export function createTopbarIconFix({ settings, onSave = () => {} }) {
             });
             btn.onclick = () => repairNow({ manual: true });
             const hint = document.createElement('small');
-            hint.textContent = '仅补全空白顶栏按钮（优先复用原美化贴图，无贴图回退原生图标），不改写原主题 CSS。';
+            hint.textContent = '修复当前美化的旧版或失效贴图。保留原有隐藏按钮，不改写主题 CSS。';
             box.append(btn, hint);
             host.append(box);
             settingsBox = box;
@@ -491,7 +575,7 @@ export function createTopbarIconFix({ settings, onSave = () => {} }) {
                 type: 'button',
                 className: 'menu_button',
                 textContent: '修复顶栏图标',
-                title: '一键检测并补全 1.18.0+ 缺失的顶部导航栏图标（不改动原 CSS）',
+                title: '修复顶栏旧版或失效贴图，保留主题隐藏设置',
             });
             editorButton.onclick = () => repairNow({ manual: true });
             row.append(editorButton);
@@ -500,10 +584,11 @@ export function createTopbarIconFix({ settings, onSave = () => {} }) {
     }
 
     function onThemeChange(event) {
-        if (event.target?.id === 'themes' || event.target?.id === 'customCSS') scheduleScan(120);
+        if (event.target?.id === 'themes' || event.target?.id === 'customCSS') scheduleScan();
     }
 
     const jq = window.jQuery;
+    window.addEventListener('resize', scheduleScan);
     if (jq?.fn?.on) {
         jq(document).on('change.bsTopbarFix', '#themes', onThemeChange);
         jq(document).on('input.bsTopbarFix', '#customCSS', onThemeChange);
@@ -514,14 +599,26 @@ export function createTopbarIconFix({ settings, onSave = () => {} }) {
 
     function refresh() {
         if (disposed) return;
+        const themeChanged = syncTheme();
         mountSettings();
-        observeTargets();
-        if (!enabled()) {
-            clearTimeout(scanTimer);
-            clearAllPatches();
-            return;
+        const changed = observeTargets();
+        if (!replaceObserver) {
+            replaceObserver = new MutationObserver(() => {
+                if ((!topbar?.isConnected || !customStyle?.isConnected) && observeTargets()) scheduleScan();
+            });
+            replaceObserver.observe(document.body, { childList: true, subtree: true });
         }
-        scheduleScan(60);
+        const autoEnabled = settings.topbarIconFix !== false;
+        if (autoWasEnabled && !autoEnabled) manualTheme = null;
+        const autoChanged = autoEnabled !== autoWasEnabled;
+        autoWasEnabled = autoEnabled;
+        if (!enabled()) {
+            if (scanFrame) cancelAnimationFrame(scanFrame);
+            scanFrame = 0;
+            clearAllPatches();
+        } else if (changed || autoChanged || themeChanged) {
+            scheduleScan();
+        }
     }
 
     return {
@@ -530,9 +627,11 @@ export function createTopbarIconFix({ settings, onSave = () => {} }) {
         mountButton,
         destroy() {
             disposed = true;
-            clearTimeout(scanTimer);
-            topbarObserver?.disconnect(); topbarObserver = null;
-            styleObserver?.disconnect(); styleObserver = null;
+            if (scanFrame) cancelAnimationFrame(scanFrame);
+            scanObserver?.disconnect();
+            replaceObserver?.disconnect();
+            for (const event of stateEvents) topbar?.removeEventListener(event, onTopbarState);
+            window.removeEventListener('resize', scheduleScan);
             if (jq?.fn?.on) jq(document).off('.bsTopbarFix');
             else {
                 document.removeEventListener('change', onThemeChange);

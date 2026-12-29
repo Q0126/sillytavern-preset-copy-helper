@@ -1,7 +1,7 @@
-import { previewDocument, previewSize, activatePreviewFrame, resetPreviewCache } from './theme-preview.js?v=1.16.0';
-import { createCSSHistory } from './css-history.js?v=1.16.0';
-import { createCSSSearch } from './css-search.js?v=1.16.0';
-import { createTopbarIconFix } from './topbar-icon-fix.js?v=1.16.0';
+import { previewDocument, previewSize, activatePreviewFrame, resetPreviewCache } from './theme-preview.js?v=1.16.1';
+import { createCSSHistory } from './css-history.js?v=1.16.1';
+import { createCSSSearch } from './css-search.js?v=1.16.1';
+import { createTopbarIconFix } from './topbar-icon-fix.js?v=1.16.1';
 // Theme browser: applies via the existing #themes change handler, never rewrites themes.
 const normalize = value => String(value ?? '').normalize('NFKC').toLocaleLowerCase();
 const el = (tag, props={}, text) => { const node=document.createElement(tag);Object.assign(node,props);if(text!==undefined)node.textContent=text;return node; };
@@ -108,7 +108,7 @@ export function createThemeGallery({context,settings,onSave}) {
         const editorAnchor=editor?.closest('#CustomCSS-textAreaBlock')??editor;
         if(editor&&(!historyLaunch?.isConnected||editorActions?.previousElementSibling!==editorAnchor)){editorActions?.remove();editorActions=el('div',{className:'bs-css-editor-actions'});historyLaunch=el('button',{id:'bs-css-history-launch',type:'button',className:'menu_button'},'修改前后对比');historyLaunch.onclick=()=>open(native.value);editorActions.append(historyLaunch);editorAnchor.after(editorActions);}
         if(historyLaunch)historyLaunch.hidden=!enabled;
-        if(editor&&editorActions){const showTools=enabled||settings.topbarIconFix!==false;editorActions.hidden=!showTools;cssSearch.mount(editor,editorActions,enabled);topbarFix.mountButton(editorActions,showTools);}
+        if(editor&&editorActions){cssSearch.mount(editor,editorActions,enabled);topbarFix.mountButton(editorActions);}
         if(!enabled)modal?.close();
     }
     function onChange(event) {
