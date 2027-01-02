@@ -188,7 +188,23 @@ export function createFontStore(indexedDB=globalThis.indexedDB){
             tx.oncomplete=()=>resolve();tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error??new Error('字体存储操作取消'));
         });
     }
-    return {list,get:key=>request('readonly',s=>s.get(key)),close(){dbPromise?.then(database=>database.close()).catch(()=>{});dbPromise=null;},putAll:records=>mutate((fonts,catalog)=>{for(const r of records){fonts.put(r);const {id,name,fileName,created}=r;catalog.put({id,name,fileName,created});}}),remove:key=>mutate((fonts,catalog)=>{fonts.delete(key);catalog.delete(key);})};
+    async function rename(key,value){
+        const name=String(value??'').trim();
+        if(!name||name.length>80||/[\u0000-\u001f\u007f]/.test(name))throw new Error('请输入 1–80 个字符的字体名称');
+        if(name==='默认字体')throw new Error('请使用其他字体名称');
+        const database=await db();
+        return new Promise((resolve,reject)=>{
+            // Rename only the small catalog entry; do not read or rewrite the font data.
+            const tx=database.transaction(CATALOG,'readwrite'),catalog=tx.objectStore(CATALOG),req=catalog.get(key);
+            let failure;
+            req.onsuccess=()=>{if(!req.result){failure=new Error('该字体已被删除');tx.abort();return;}catalog.put({...req.result,name});};
+            tx.oncomplete=()=>resolve();tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(failure??tx.error??new Error('重命名已取消'));
+        });
+    }
+    return {list,rename,get:key=>request('readonly',s=>s.get(key)),close(){dbPromise?.then(database=>database.close()).catch(()=>{});dbPromise=null;},putAll:records=>mutate((fonts,catalog)=>{
+        // Reimporting identical content must not reset a custom display name or rewrite large font data.
+        for(const r of records){const req=catalog.get(r.id);req.onsuccess=()=>{if(req.result)return;fonts.put(r);const {id,name,fileName,created}=r;catalog.put({id,name,fileName,created});};}
+    }),remove:key=>mutate((fonts,catalog)=>{fonts.delete(key);catalog.delete(key);})};
 }
 // Exclude the icon element and descendants, code, SVG, and explicit icon fonts.
 // One stylesheet applies to existing/new messages without DOM traversal or a MutationObserver.
@@ -275,13 +291,32 @@ export function createGlobalFonts({context,settings,storage=createFontStore(),fo
         const picker=el('input',{type:'file',multiple:true,hidden:true});
         const buttons=el('div',{className:'bs-font-actions'});
         const select=el('select',{className:'text_pole',ariaLabel:'选择字体'});
+        const selection=el('div',{className:'bs-font-selection'});
+        const renameRow=el('div',{className:'bs-font-rename-row',hidden:true});
+        const renameInput=el('input',{type:'text',className:'text_pole',maxLength:80,ariaLabel:'新的字体名称',placeholder:'输入新的名称'});
+        let renameKey='';
+        function cancelRename(){renameKey='';renameRow.hidden=true;renameInput.value='';}
+        const rename=action('重命名',()=>{
+            if(!select.value)return;
+            renameKey=select.value;renameInput.value=select.selectedOptions[0]?.textContent||'';
+            renameRow.hidden=false;renameInput.focus();renameInput.select();
+        });
+        const saveName=action('保存',()=>task(async()=>{
+            const key=renameKey;if(!key)return;
+            await storage.rename(key,renameInput.value);
+            if(!isOpen())return;
+            cancelRename();await render();status.textContent='已重命名字体';
+        }));
+        const cancelName=action('取消',cancelRename);
+        renameInput.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();saveName.click();}else if(e.key==='Escape'){e.preventDefault();e.stopPropagation();cancelRename();}});
+        selection.append(select,rename);renameRow.append(renameInput,saveName,cancelName);
         const preview=el('div',{className:'bs-font-preview'},'新年快乐，愿岁岁平安。\nAa Bb Cc 123');
         const status=el('div',{className:'bs-theme-status',role:'status'},'');
         const importer=action('导入字体',()=>picker.click()),remove=action('删除字体',async()=>{
             const key=select.value;if(!key)return;
             if(!globalThis.confirm('删除选中的字体？'))return;
-            await task(async()=>{await storage.remove(key);if(activeId===key||settings.globalFontId===key)await apply('');await render();status.textContent='已删除字体';});
-        }),restore=action('恢复默认',async()=>await task(async()=>{await apply('');await render();status.textContent='已恢复主题字体';}));
+            await task(async()=>{await storage.remove(key);cancelRename();if(activeId===key||settings.globalFontId===key)await apply('');await render();status.textContent='已删除字体';});
+        }),restore=action('恢复默认',async()=>await task(async()=>{await apply('');cancelRename();await render();status.textContent='已恢复主题字体';}));
         const isOpen=()=>dialog===popup&&popup.isConnected;
         let busy=false;
         const library=el('section',{className:'bs-font-library'});
@@ -304,25 +339,25 @@ export function createGlobalFonts({context,settings,storage=createFontStore(),fo
         }));
         online.append(source,onlineImport);
         library.append(libraryTitle,links,online);
-        const controls=[select,importer,remove,restore,source,onlineImport];
+        const controls=[select,importer,remove,restore,source,onlineImport,rename,renameInput,saveName,cancelName];
         async function task(fn){
             if(busy)return;busy=true;controls.forEach(x=>x.disabled=true);
             try{await fn();}catch(error){if(isOpen())status.textContent=error.message??String(error);}
-            finally{busy=false;if(isOpen()){controls.forEach(x=>x.disabled=false);remove.disabled=!select.value;restore.disabled=!activeId;}}
+            finally{busy=false;if(isOpen()){controls.forEach(x=>x.disabled=false);remove.disabled=!select.value;restore.disabled=!activeId;rename.disabled=!select.value;}}
         }
         async function render(){
             const entries=await storage.list();if(!isOpen())return;
             select.replaceChildren(el('option',{value:''},'默认字体'));
             for(const record of entries)select.append(el('option',{value:record.id},record.name));
-            select.value=activeId||'';remove.disabled=!select.value;restore.disabled=!activeId;
+            select.value=activeId||'';remove.disabled=!select.value;restore.disabled=!activeId;rename.disabled=!select.value;
         }
         picker.addEventListener('change',()=>{const files=[...picker.files];picker.value='';if(!files.length)return;task(async()=>{
             status.textContent='正在导入…';let count=0,errors=[];
             for(const file of files){try{const records=await readFontFile(file);await storage.putAll(records);count+=records.length;}catch(e){errors.push(file.name+'：'+e.message);}}
             if(!isOpen())return;await render();status.textContent=(count?'已导入 '+count+' 款字体，请选择使用。':'')+(errors.length?' '+errors.join('；'):'');
         });});
-        select.addEventListener('change',()=>{const key=select.value;task(async()=>{status.textContent='正在切换…';try{await apply(key);status.textContent=key?'字体已应用':'已恢复主题字体';}catch(e){select.value=activeId;throw e;}await render();});});
-        buttons.append(importer,remove,restore);content.append(select,preview,buttons,picker,status,library);popup.append(head,content);
+        select.addEventListener('change',()=>{cancelRename();const key=select.value;task(async()=>{status.textContent='正在切换…';try{await apply(key);status.textContent=key?'字体已应用':'已恢复主题字体';}catch(e){select.value=activeId;throw e;}await render();});});
+        buttons.append(importer,remove,restore);content.append(selection,renameRow,preview,buttons,picker,status,library);popup.append(head,content);
         popup.addEventListener('close',()=>{if(dialog===popup)dialog=null;popup.remove();});
         document.body.append(popup);popup.showModal();
         await task(async()=>{await initialLoad;if(!isOpen())return;await render();status.textContent=initError||'';});

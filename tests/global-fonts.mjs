@@ -77,6 +77,22 @@ try{
  await importOnline('https://font.test/missing.css','HTTP 404');
  assert.equal(await select.locator('option').count(),6);
  assert.equal(await select.evaluate(n=>n.selectedOptions[0].textContent),'font');
+ // Rename updates only catalog: preserve current font, identifier, original bytes and theme.
+ const beforeRename=await page.evaluate(async()=>{window.beforeFontStyle=document.querySelector('#bs-global-font-style');const id=test.settings.globalFontId;return {id,name:(await test.storage.get(id)).name,styles:[...document.fonts].map(f=>f.family)};});
+ const rename=dialog.getByRole('button',{name:'重命名',exact:true}),newName=dialog.getByRole('textbox',{name:'新的字体名称'}),save=dialog.getByRole('button',{name:'保存',exact:true});
+ await rename.click();assert.equal(await newName.inputValue(),'font');await newName.fill('  ');await save.click();
+ await page.waitForFunction(()=>document.querySelector('.bs-font-content .bs-theme-status')?.textContent.includes('1–80'));
+ await newName.fill('不保存');await dialog.getByRole('button',{name:'取消',exact:true}).click();assert.equal(await select.evaluate(n=>n.selectedOptions[0].textContent),'font');
+ await rename.click();await newName.fill('我的手写体');await newName.press('Enter');await page.waitForFunction(()=>document.querySelector('.bs-font-content .bs-theme-status')?.textContent==='已重命名字体');
+ assert.equal(await select.evaluate(n=>n.selectedOptions[0].textContent),'我的手写体');
+ assert.deepEqual(await page.evaluate(async()=>{const id=test.settings.globalFontId;return {id,name:(await test.storage.get(id)).name,styles:[...document.fonts].map(f=>f.family)};}),beforeRename);
+ assert.equal(await page.evaluate(()=>window.beforeFontStyle===document.querySelector('#bs-global-font-style')),true);
+ await importOnline('https://font.test/font.ttf','已导入');assert.equal(await select.evaluate(n=>n.selectedOptions[0].textContent),'我的手写体');
+ await page.reload();await page.waitForFunction(()=>document.querySelector('#bs-global-font-style'));
+ await page.getByRole('button',{name:'全局字体',exact:true}).click();await page.waitForFunction(()=>document.querySelector('.bs-font-content select')?.options.length===6);
+ assert.equal(await select.evaluate(n=>n.selectedOptions[0].textContent),'我的手写体');
+ await rename.click();assert.equal(await newName.inputValue(),'我的手写体');await newName.press('Escape');assert.equal(await dialog.locator('.bs-font-rename-row').isVisible(),false);
+ 
  assert.equal(requests.filter(u=>!u.startsWith('https://font.test/')).length,0);
  const onlineBox=await dialog.boundingBox();assert.ok(onlineBox.x>=0&&onlineBox.y>=0&&onlineBox.x+onlineBox.width<=321&&onlineBox.y+onlineBox.height<=401,JSON.stringify(onlineBox));
  await dialog.getByRole('button',{name:'关闭'}).click();
@@ -85,5 +101,5 @@ try{
  assert.equal(await page.locator('textarea').inputValue(),'未发送内容');
  await page.evaluate(()=>test.manager.destroy());assert.equal(await page.evaluate(()=>document.querySelector('#bs-global-font-style')),null);assert.equal(await page.evaluate(()=>[...document.fonts].filter(f=>f.family.startsWith('BSFont_')).length),0);assert.equal(await page.evaluate(()=>test.active.size),0);
  assert.deepEqual(errors,[]);
- console.log('PASS: font library links, online URL/CSS import and errors, QR, native IndexedDB persistence, TTF/CSS/JSON/@import, font switching, icon/code protection, invalid input, removal/reset, mobile layout, lifecycle; 2000-message style change:',perf);
+ console.log('PASS: rename persistence, cancellation, preserved font & reimport, font library links, online URL/CSS import and errors, QR, native IndexedDB persistence, TTF/CSS/JSON/@import, font switching, icon/code protection, invalid input, removal/reset, mobile layout, lifecycle; 2000-message style change:',perf);
 }finally{await browser.close();}

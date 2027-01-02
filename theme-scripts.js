@@ -1,4 +1,4 @@
-import { createThemeImportMenu } from './theme-script-import.js?v=1.17.1';
+import { createThemeImportMenu } from './theme-script-import.js?v=1.17.2';
 
 const GLOBAL = { type: 'global' };
 const FOLDER_PREFIX = 'baishui-theme-scripts-';
