@@ -577,3 +577,16 @@ body.bs-pc-protect #chat .mes .mes_text :is(button,input,textarea,select,[conten
 .bs-font-actions > .menu_button { min-width:0; width:100%; min-height:38px; margin:0; white-space:nowrap; font-size:13px; }
 .bs-font-content .bs-theme-status { padding:0; overflow-wrap:anywhere; }
 .bs-font-settings.menu_button { width:fit-content!important; min-width:max-content; white-space:nowrap; margin:4px 0; padding:5px 10px; }
+
+/* Compact font discovery: no embeds, previews or network requests until the user chooses a source. */
+.bs-font-library { display:flex; flex-direction:column; gap:7px; min-width:0; padding-top:9px; border-top:1px solid var(--SmartThemeBorderColor,#7774); }
+.bs-font-library > strong { font-size:14px; }
+.bs-font-library-links { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; }
+.bs-font-library-link { display:flex; flex-direction:column; gap:3px; min-width:0; padding:9px 8px; border:1px solid var(--SmartThemeBorderColor,#7774); border-radius:8px; color:inherit !important; text-decoration:none !important; overflow-wrap:anywhere; }
+.bs-font-library-link:hover,.bs-font-library-link:focus-visible { background:var(--SmartThemeBorderColor,#7772); }
+.bs-font-library-link > span { font-weight:600; font-size:12.5px; }
+.bs-font-library-link > small { font-size:11px; opacity:.75; }
+.bs-font-online { min-width:0; }
+.bs-font-online > summary { cursor:pointer; padding:6px 0; font-size:13px; }
+.bs-font-online > textarea { width:100%; box-sizing:border-box; resize:vertical; min-height:60px; }
+.bs-font-online > .menu_button { width:100%; margin:4px 0 0; min-height:34px; white-space:nowrap; }

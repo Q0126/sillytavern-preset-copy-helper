@@ -1,6 +1,12 @@
 const COMMAND='bs-global-font', MESSAGE='/'+COMMAND, LABEL='全局字体';
 const DB='baishuishu-font-library', STORE='fonts', CATALOG='catalog', STYLE_ID='bs-global-font-style';
 const MAX_FILE=40*1024*1024, MAX_TEXT=8*1024*1024;
+export const FONT_LIBRARIES=[
+    {name:'ZeoSeven Fonts',description:'热门中文 · 在线预览',url:'https://fonts.zeoseven.com/browse/hotlist/'},
+    {name:'Google Fonts',description:'多语言 · 网页字体',url:'https://fonts.google.com/?lang=zh_Hans'},
+    {name:'100font',description:'中文手写 · 字体合集',url:'https://www.100font.com/thread-1.htm'},
+    {name:'玩字网',description:'开源字体 · 官方下载',url:'https://www.wnzi.com/'},
+];
 const GENERIC=new Set(['serif','sans-serif','monospace','cursive','fantasy','system-ui','ui-serif','ui-sans-serif','ui-monospace','emoji','math','fangsong']);
 const el=(tag,props={},text)=>{const n=Object.assign(document.createElement(tag),props);if(text!==undefined)n.textContent=text;return n;};
 const action=(text,fn)=>{const b=el('button',{type:'button',className:'menu_button'},text);b.addEventListener('click',fn);return b;};
@@ -133,6 +139,24 @@ export async function readFontFile(file){
     }
     return output;
 }
+// Only import on an explicit click, using the same font-only parser and catalog as local files.
+export async function readOnlineFont(input){
+    const text=String(input??'').trim();
+    if(!text)throw new Error('请粘贴字体 CSS 或链接');
+    if(text.length>MAX_TEXT)throw new Error('字体描述过大');
+    if(/^https?:\/\/[^\s]+$/i.test(text)){
+        const url=new URL(text);
+        if(url.protocol!=='https:'||url.username||url.password)throw new Error('请使用 HTTPS 字体链接');
+        if(/\.(?:ttf|otf|woff2?|ttc|otc)$/i.test(url.pathname)){
+            const name=familyName(decodeURIComponent(url.pathname.split('/').pop()).replace(/\.[^.]+$/,''))||'在线字体';
+            return readFontFile(new File([JSON.stringify({fontFamily:name,url:url.href})],'在线字体.json'));
+        }
+        if(!/\.css$/i.test(url.pathname)&&!(url.hostname==='fonts.googleapis.com'&&/^\/css2?$/.test(url.pathname)))throw new Error('这是网页地址，请在字体详情中复制 CSS 引入代码或字体下载链接');
+        return readFontFile(new File(['@import url('+quote(url.href)+');'],'在线字体.css'));
+    }
+    if(!/@font-face\s*\{|@import\s/i.test(text))throw new Error('请粘贴字体的 CSS 引入代码，或下载字体后导入');
+    return readFontFile(new File([text],'在线字体.css'));
+}
 export function createFontStore(indexedDB=globalThis.indexedDB){
     let dbPromise;
     const db=()=>dbPromise??=(new Promise((resolve,reject)=>{
@@ -260,7 +284,27 @@ export function createGlobalFonts({context,settings,storage=createFontStore(),fo
         }),restore=action('恢复默认',async()=>await task(async()=>{await apply('');await render();status.textContent='已恢复主题字体';}));
         const isOpen=()=>dialog===popup&&popup.isConnected;
         let busy=false;
-        const controls=[select,importer,remove,restore];
+        const library=el('section',{className:'bs-font-library'});
+        const libraryTitle=el('strong',{},'字体库');
+        const links=el('div',{className:'bs-font-library-links'});
+        for(const site of FONT_LIBRARIES){
+            const link=el('a',{href:site.url,target:'_blank',rel:'noopener noreferrer',className:'bs-font-library-link'});
+            link.append(el('span',{},site.name),el('small',{},site.description));links.append(link);
+        }
+        const online=el('details',{className:'bs-font-online'});
+        online.append(el('summary',{},'在线导入'));
+        const source=el('textarea',{className:'text_pole',rows:3,ariaLabel:'字体链接或 CSS',placeholder:'粘贴字体链接或 CSS 引入代码'});
+        const onlineImport=action('导入在线字体',()=>task(async()=>{
+            status.textContent='正在读取在线字体…';
+            const records=await readOnlineFont(source.value);
+            if(destroyed)return;
+            await storage.putAll(records);
+            if(!isOpen())return;
+            await render();source.value='';status.textContent='已导入 '+records.length+' 款字体，请选择使用。';
+        }));
+        online.append(source,onlineImport);
+        library.append(libraryTitle,links,online);
+        const controls=[select,importer,remove,restore,source,onlineImport];
         async function task(fn){
             if(busy)return;busy=true;controls.forEach(x=>x.disabled=true);
             try{await fn();}catch(error){if(isOpen())status.textContent=error.message??String(error);}
@@ -278,7 +322,7 @@ export function createGlobalFonts({context,settings,storage=createFontStore(),fo
             if(!isOpen())return;await render();status.textContent=(count?'已导入 '+count+' 款字体，请选择使用。':'')+(errors.length?' '+errors.join('；'):'');
         });});
         select.addEventListener('change',()=>{const key=select.value;task(async()=>{status.textContent='正在切换…';try{await apply(key);status.textContent=key?'字体已应用':'已恢复主题字体';}catch(e){select.value=activeId;throw e;}await render();});});
-        buttons.append(importer,remove,restore);content.append(select,preview,buttons,picker,status);popup.append(head,content);
+        buttons.append(importer,remove,restore);content.append(select,preview,buttons,picker,status,library);popup.append(head,content);
         popup.addEventListener('close',()=>{if(dialog===popup)dialog=null;popup.remove();});
         document.body.append(popup);popup.showModal();
         await task(async()=>{await initialLoad;if(!isOpen())return;await render();status.textContent=initError||'';});
