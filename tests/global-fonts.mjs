@@ -1,0 +1,66 @@
+// Real Chromium test with native IndexedDB, FontFace, QR stubs, and a mobile viewport.
+// Set PLAYWRIGHT_MODULE, CHROMIUM_EXECUTABLE or TEST_FONT to override local paths.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import {fileURLToPath} from 'node:url';
+const {chromium}=await import(process.env.PLAYWRIGHT_MODULE||'playwright');
+const root=fileURLToPath(new URL('../',import.meta.url));
+const binary=fs.readFileSync(process.env.TEST_FONT||'/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf');
+const browser=await chromium.launch({executablePath:process.env.CHROMIUM_EXECUTABLE||'/usr/bin/chromium',args:['--no-sandbox'],headless:true});
+const page=await browser.newPage({viewport:{width:360,height:640},isMobile:true,hasTouch:true});
+const errors=[];page.on('pageerror',e=>errors.push(e.message));
+const html=`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/style.css"><style>body{font-family:Arial;background:#232323;color:white}#chat .mes_text{font-family:serif!important}.fa-solid{font-family:"Icon Test"!important}code{font-family:monospace}</style></head><body><div id="bs-pc-settings-content"></div><div id="chat"><div class="mes_text">正文 <span class="nested">正文</span><i class="fa-solid">icon</i><code>code</code></div></div><textarea>未发送内容</textarea><script type="module">
+import {createGlobalFonts,createFontStore,parseFontCSS,readFontFile} from '/global-fonts.js';
+const settings=JSON.parse(localStorage.getItem('settings')||'{}'),commands={},sets=new Map(),active=new Set();
+const ctx={saveSettingsDebounced(){localStorage.setItem('settings',JSON.stringify(settings));},SlashCommandParser:{commands,addCommandObject(c){commands[c.name]=c;}},SlashCommand:{fromProps:c=>c}};
+window.quickReplyApi={getSetByName:n=>sets.get(n),listGlobalSets:()=>[...active],async createSet(n){const s={name:n,qrList:[],async save(){}};sets.set(n,s);return s;},createQuickReply(n,label,o){sets.get(n).qrList.push({label,...o});},addGlobalSet(n){active.add(n);},removeGlobalSet(n){active.delete(n);}};
+window.test={settings,commands,sets,active,parseFontCSS,readFontFile,storage:createFontStore(),ctx};
+window.test.manager=createGlobalFonts({context:ctx,settings});
+window.test.manager.refresh();
+</script></body></html>`;
+await page.route('https://font.test/**',async route=>{
+ const path=new URL(route.request().url()).pathname;
+ if(path==='/global-fonts.js'||path==='/style.css')return route.fulfill({contentType:path.endsWith('.js')?'application/javascript':'text/css',body:fs.readFileSync(root+path,'utf8')});
+ if(path==='/font.ttf')return route.fulfill({contentType:'font/ttf',body:binary});
+ if(path==='/font.css')return route.fulfill({contentType:'text/css',body:'@font-face {font-family: Remote; src: url(/font.ttf) format("truetype");}'});
+ return route.fulfill({contentType:'text/html',body:html});
+});
+try{
+ await page.goto('https://font.test/');await page.waitForFunction(()=>window.test?.active.size===1);
+ assert.equal(await page.evaluate(()=>[...test.sets.values()][0].qrList[0].label),'全局字体');
+ await page.evaluate(()=>{for(let i=0;i<100;i++)test.manager.refresh();});assert.equal(await page.evaluate(()=>test.sets.size),1);
+ await page.evaluate(()=>test.commands['bs-global-font'].callback());
+ const dialog=page.locator('.bs-font-modal');await dialog.waitFor();
+ const select=dialog.getByRole('combobox'),picker=dialog.locator('input[type=file]');
+ await picker.setInputFiles([{name:'本地字体.ttf',mimeType:'font/ttf',buffer:binary},{name:'网页字体.css',mimeType:'text/css',buffer:Buffer.from('@font-face {font-family:"网页字体";src:url("https://font.test/font.ttf") format("truetype");} body{background: red !important;}')},{name:'配置字体.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({fontFamily:'配置字体',url:'https://font.test/font.ttf'}))},{name:'导入字体.css',mimeType:'text/css',buffer:Buffer.from('@import url("https://font.test/font.css");')}]);
+ await page.waitForFunction(()=>document.querySelector('.bs-font-content select')?.options.length===5);
+ await select.selectOption({label:'本地字体'});await page.waitForFunction(()=>document.querySelector('.bs-font-content .bs-theme-status')?.textContent==='字体已应用');
+ const loaded=await page.evaluate(()=>({chat:getComputedStyle(document.querySelector('.mes_text')).fontFamily,icon:getComputedStyle(document.querySelector('.fa-solid')).fontFamily,code:getComputedStyle(document.querySelector('code')).fontFamily,textarea:getComputedStyle(document.querySelector('textarea')).fontFamily,styles:document.querySelectorAll('#bs-global-font-style').length,faces:[...document.fonts].filter(f=>f.family.startsWith('BSFont_')).map(f=>f.status)}));
+ assert.match(loaded.chat,/BSFont_/);assert.equal(loaded.chat,loaded.textarea);assert.equal(loaded.icon,'"Icon Test"');assert.equal(loaded.code,'monospace');assert.equal(loaded.styles,1);assert.deepEqual(loaded.faces,['loaded']);
+ await picker.setInputFiles({name:'本地字体.ttf',mimeType:'font/ttf',buffer:binary});
+ await page.waitForFunction(()=>document.querySelector('.bs-font-content .bs-theme-status')?.textContent.includes('已导入'));
+ assert.equal(await select.locator('option').count(),5);
+ const meta=await page.evaluate(()=>test.storage.list());assert.ok(meta.every(x=>!('bytes'in x)&&!('faces'in x)));
+ await select.selectOption({label:'网页字体'});await page.waitForFunction(()=>document.querySelector('.bs-font-content .bs-theme-status')?.textContent==='字体已应用');
+ assert.equal(await page.evaluate(()=>getComputedStyle(document.body).backgroundColor),'rgb(35, 35, 35)');
+ await select.selectOption({label:'配置字体'});await page.waitForFunction(()=>document.querySelector('.bs-font-content .bs-theme-status')?.textContent==='字体已应用');
+ await select.selectOption({label:'Remote'});await page.waitForFunction(()=>document.querySelector('.bs-font-content .bs-theme-status')?.textContent==='字体已应用');
+ assert.equal(await page.evaluate(()=>[...document.fonts].filter(f=>f.family.startsWith('BSFont_')).length),1);
+ // A fresh page restores only the selected font; no upload or chat mutation.
+ await page.reload();await page.waitForFunction(()=>document.querySelector('#bs-global-font-style'));
+ assert.match(await page.locator('.mes_text').evaluate(n=>getComputedStyle(n).fontFamily),/BSFont_/);
+ await page.getByRole('button',{name:'全局字体',exact:true}).click();await page.waitForFunction(()=>document.querySelector('.bs-font-content select')?.options.length===5);
+ assert.equal(await page.locator('.bs-font-content select').evaluate(n=>n.selectedOptions[0].textContent),'Remote');
+ await page.setViewportSize({width:320,height:400});const box=await dialog.boundingBox();assert.ok(box.x>=0&&box.y>=0&&box.x+box.width<=321&&box.y+box.height<=401,JSON.stringify(box));
+ await dialog.getByRole('button',{name:'恢复默认'}).click();await page.waitForFunction(()=>!document.querySelector('#bs-global-font-style'));assert.equal(await page.locator('.mes_text').evaluate(n=>getComputedStyle(n).fontFamily),'serif');
+ await page.locator('.bs-font-content select').selectOption({label:'本地字体'});await page.waitForFunction(()=>document.querySelector('.bs-font-content .bs-theme-status')?.textContent==='字体已应用');
+ page.once('dialog',d=>d.accept());await dialog.getByRole('button',{name:'删除字体'}).click();await page.waitForFunction(()=>document.querySelector('.bs-font-content select')?.options.length===4);assert.equal(await page.evaluate(()=>document.querySelector('#bs-global-font-style')),null);
+ await picker.setInputFiles({name:'bad.ttf',mimeType:'font/ttf',buffer:Buffer.from('bad')});await page.waitForFunction(()=>document.querySelector('.bs-font-content .bs-theme-status')?.textContent.includes('无法识别'));
+ await dialog.getByRole('button',{name:'关闭'}).click();
+ const perf=await page.evaluate(async()=>{const frag=document.createDocumentFragment();for(let i=0;i<2000;i++){const n=document.createElement('p');n.textContent='长聊天 '+i;frag.append(n);}document.querySelector('#chat').append(frag);let writes=0;const observer=new MutationObserver(r=>writes+=r.length);observer.observe(document.querySelector('#chat'),{subtree:true,childList:true,attributes:true,characterData:true});const key=(await test.storage.list()).find(x=>x.name==='配置字体').id;const t=performance.now();await test.manager.apply(key);getComputedStyle(document.querySelector('#chat p:last-child')).fontFamily;const duration=performance.now()-t;observer.disconnect();return {writes,duration};});
+ assert.equal(perf.writes,0);assert.ok(perf.duration<3000,JSON.stringify(perf));
+ assert.equal(await page.locator('textarea').inputValue(),'未发送内容');
+ await page.evaluate(()=>test.manager.destroy());assert.equal(await page.evaluate(()=>document.querySelector('#bs-global-font-style')),null);assert.equal(await page.evaluate(()=>[...document.fonts].filter(f=>f.family.startsWith('BSFont_')).length),0);assert.equal(await page.evaluate(()=>test.active.size),0);
+ assert.deepEqual(errors,[]);
+ console.log('PASS: QR, native IndexedDB persistence, TTF/CSS/JSON/@import, font switching, icon/code protection, invalid input, removal/reset, mobile layout, lifecycle; 2000-message style change:',perf);
+}finally{await browser.close();}

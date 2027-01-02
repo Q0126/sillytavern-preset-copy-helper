@@ -565,3 +565,15 @@ body.bs-pc-protect #chat .mes .mes_text :is(button,input,textarea,select,[conten
 #tavern_helper .bs-theme-script-status:empty {
     display: none;
 }
+
+/* Global font manager — native theme colors, compact mobile controls. */
+.bs-theme-modal.bs-font-modal { width:min(420px,calc(100vw - 24px)); height:fit-content; min-height:0; max-height:calc(100dvh - 32px); margin:auto; border-radius:14px; }
+.bs-font-modal .bs-theme-header { padding:12px; gap:8px; }
+.bs-font-modal .bs-theme-header > strong { flex:1; min-width:0; }
+.bs-font-content { display:flex; flex-direction:column; gap:10px; padding:0 12px 12px; min-width:0; min-height:0; overflow-y:auto; overscroll-behavior:contain; }
+.bs-font-content > select { width:100%; min-width:0; box-sizing:border-box; min-height:38px; }
+.bs-font-preview { padding:18px 12px; border:1px solid var(--SmartThemeBorderColor,#7774); border-radius:10px; text-align:center; font-size:19px; line-height:1.65; white-space:pre-line; overflow-wrap:anywhere; }
+.bs-font-actions { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; }
+.bs-font-actions > .menu_button { min-width:0; width:100%; min-height:38px; margin:0; white-space:nowrap; font-size:13px; }
+.bs-font-content .bs-theme-status { padding:0; overflow-wrap:anywhere; }
+.bs-font-settings.menu_button { width:fit-content!important; min-width:max-content; white-space:nowrap; margin:4px 0; padding:5px 10px; }

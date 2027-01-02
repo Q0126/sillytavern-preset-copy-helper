@@ -1,12 +1,13 @@
-import { createChatNavigation } from './chat-navigation.js?v=1.16.1';
-import { createThemeScripts } from './theme-scripts.js?v=1.16.1';
-import { createThemeGallery } from './theme-gallery.js?v=1.16.1';
-import { createPresetTools } from './preset-tools.js?v=1.16.1';
-import { createWorldbookTools } from './worldbook-tools.js?v=1.16.1';
-import { createRegexRefreshGuard } from './regex-refresh-guard.js?v=1.16.1';
+import { createGlobalFonts } from './global-fonts.js?v=1.17.0';
+import { createChatNavigation } from './chat-navigation.js?v=1.17.0';
+import { createThemeScripts } from './theme-scripts.js?v=1.17.0';
+import { createThemeGallery } from './theme-gallery.js?v=1.17.0';
+import { createPresetTools } from './preset-tools.js?v=1.17.0';
+import { createWorldbookTools } from './worldbook-tools.js?v=1.17.0';
+import { createRegexRefreshGuard } from './regex-refresh-guard.js?v=1.17.0';
 // SillyTavern UI extension. Data changes require explicit management actions.
 const KEY = 'baishui_preset_copy';
-const VERSION = '1.16.1';
+const VERSION = '1.17.0';
 const defaults = { search: true, protect: true, themeGallery: true, worldBooks: true, chatNavigation: true, regexRefresh: true };
 const LIST = '[id$="prompt_manager_list"]';
 const BODY = '#chat .mes .mes_text';
@@ -15,6 +16,7 @@ let ctx, settings, observer, scheduled = false, running = false;
 let presetTools = null;
 let worldbookTools = null;
 let chatNavigation = null;
+let globalFonts = null;
 let regexRefreshGuard = null;
 let themeScripts = null;
 let themeGallery = null, savedRange = null, touchScroll = null, restoreTimer;
@@ -45,6 +47,7 @@ function refresh() {
     worldbookTools?.refresh();
     themeGallery?.refresh();
     chatNavigation?.refresh();
+    globalFonts?.refresh();
 }
 
 function cleanClone(fragment) {
@@ -138,6 +141,7 @@ function init() {
     themeScripts = createThemeScripts({ context:ctx, settings });
     themeGallery = createThemeGallery({ context:ctx, settings, onSave:() => ctx.saveSettingsDebounced?.() });
     chatNavigation = createChatNavigation({ context:ctx, settings });
+    globalFonts = createGlobalFonts({ context:ctx, settings });
     regexRefreshGuard = createRegexRefreshGuard({ context:ctx, settings });
     applySettings(); mountSettings(); refresh(); themeScripts.refresh();
     const scriptAnchors = '#tavern_helper, [data-container-type="global"], [data-container-type="preset"], select#themes';
@@ -180,6 +184,7 @@ function init() {
 }
 export function onDisable() {
     running=false;
+    globalFonts?.destroy();globalFonts=null;
     observer?.disconnect();observer=null;
     for(const remove of listeners.splice(0)) remove();
     for(const [type,fn] of subscriptions.splice(0)) ctx?.eventSource?.removeListener?.(type,fn);
